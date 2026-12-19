@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
 import { Toaster } from '@/components/ui/sonner'
+import Snowfall from '@/components/Snowfall'
 import { useStore } from '@/store/AppStore'
 import type { ReactNode } from 'react'
 import LoginPage from '@/pages/LoginPage'
@@ -37,6 +38,7 @@ export default function App() {
   return (
     <>
       <ScrollToTop />
+      <Snowfall />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/" element={<RequireAuth><DirectionsPage /></RequireAuth>} />
