@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Cloud, CloudOff, PiggyBank, Plus, RefreshCw, Smartphone, Trash2, X,
+  ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Cloud, CloudOff, PiggyBank, Plus, RefreshCw, Send, Smartphone, Trash2, X,
 } from 'lucide-react'
 import {
   Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -14,10 +14,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useLocalState } from '@/hooks/use-local-state'
 import { addMonths, MONTHS_GEN, MONTHS_NOM } from '@/lib/dates'
 import {
-  checkPat, deleteRemoteTransaction, getSyncConfig, listRemoteTransactions,
-  newSyncKey, pushRemoteTransaction, setSyncConfig, type RemoteTx, type SyncConfig,
-} from '@/lib/sync'
-import { genId } from '@/store/AppStore'
+  API_URL, deleteWorkerTransaction, getWorkerSyncKey, listWorkerTransactions,
+  pushWorkerTransaction, requestWorkerSyncKey, setWorkerSyncKey,
+} from '@/lib/api'
+import { genId, useStore } from '@/store/AppStore'
 import { cn } from '@/lib/utils'
 
 const CYAN = '#22d3ee'
@@ -28,54 +28,48 @@ const CATEGORIES = {
   expense: ['Еда', 'Транспорт', 'Жильё', 'Развлечения', 'Одежда', 'Здоровье', 'Обучение', 'Прочее'],
 }
 
-interface Tx extends RemoteTx {}
+interface Tx {
+  id: string
+  type: 'income' | 'expense'
+  amount: number
+  category: string
+  date: string
+  note?: string
+}
 
 const fmt = (n: number) => `${n.toLocaleString('ru-RU')} ₽`
 
-/** Пошаговая инструкция для iPhone (команда «Быстрый расход»). */
-function IphoneGuide({ cfg, onClose }: { cfg: SyncConfig; onClose: () => void }) {
+/** Как добавлять операции с телефона: через бота или команду iPhone. */
+function SyncGuide({ syncKey, onClose }: { syncKey: string; onClose: () => void }) {
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Добавление расходов с iPhone</DialogTitle>
+          <DialogTitle>Добавление операций с телефона</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2 text-sm leading-relaxed">
           <p className="text-muted-foreground">
-            Создайте на iPhone команду с иконкой на домашнем экране: она спросит сумму и категорию
-            и мгновенно отправит операцию в личный кабинет.
+            Проще всего — через бота: операция сама появится в «Финансах» в течение 30 секунд,
+            страница подтягивает её автоматически.
           </p>
-
-          <div className="rounded-lg border border-border bg-background/40 p-3 space-y-1.5 text-xs">
-            <div><span className="text-muted-foreground">Ключ синхронизации:</span> <code className="text-primary break-all">{cfg.syncKey}</code></div>
-            <div><span className="text-muted-foreground">Токен:</span> <code className="text-primary break-all">{cfg.pat.slice(0, 12)}…</code> (полный токен — в поле ввода при подключении)</div>
-          </div>
-
           <ol className="list-decimal list-inside space-y-2">
-            <li>На iPhone откройте <b>«Команды»</b> → <b>«+»</b> → назовите команду, например <b>«Расход»</b>.</li>
-            <li>Добавьте действие <b>«Запросить ввод»</b> → тип <b>«Число»</b>, подсказка «Сумма, ₽».</li>
-            <li>Добавьте <b>«Выбрать из меню»</b> с вариантами: Еда, Транспорт, Развлечения, Прочее.</li>
-            <li>Добавьте действие <b>«Текст»</b> и вставьте шаблон (магические переменные подставятся из меню «Вставить переменную»):
-              <pre className="mt-1.5 rounded bg-muted/60 p-2 text-[11px] overflow-x-auto whitespace-pre-wrap">{`{"id":"{дата yyyyMMdd-HHmmss}","type":"expense","amount":{запрос ввода},"category":"{выбранный пункт меню}","date":"{дата yyyy-MM-dd}","note":"с iPhone"}`}</pre>
-              Вставляйте переменные с форматом даты: у даты в меню переменной выберите «Формат даты» → пользовательский <code>yyyy-MM-dd</code> / <code>yyyyMMdd-HHmmss</code>.
-            </li>
-            <li>Добавьте <b>«Base64-кодировать»</b> (вход — текст из п. 4, кодирование).</li>
-            <li>Добавьте <b>«Получить содержимое URL»</b>:
-              <ul className="list-disc list-inside ml-2 space-y-1 mt-1">
-                <li>Метод: <b>PUT</b></li>
-                <li>URL: <code className="text-xs break-all">https://api.github.com/repos/bytefaceai/bfa-sync/contents/data/{cfg.syncKey}/{'{дата yyyyMMdd-HHmmss}'}.json</code> (переменную даты вставьте в конец URL)</li>
-                <li>Заголовки: <code>Authorization: Bearer {cfg.pat.slice(0, 12)}…</code> (полный токен) и <code>Accept: application/vnd.github+json</code></li>
-                <li>Тело запроса (JSON): <code className="text-xs break-all">{`{"message":"tx","content":"{Base64 из п.5}"}`}</code></li>
-              </ul>
-            </li>
-            <li>Добавьте действие <b>«Показать уведомление»</b>: «Расход добавлен ✅».</li>
-            <li>В настройках команды → <b>«На экране Домой»</b> — появится иконка на рабочем столе.</li>
+            <li>Откройте бота <b>@Bytefacegg_bot</b> в Telegram.</li>
+            <li>Напишите <b>«500 еда»</b> — это расход 500 ₽ на еду.</li>
+            <li>Напишите <b>«+20000 зарплата»</b> — это доход (плюс в начале).</li>
           </ol>
 
-          <p className="text-xs text-muted-foreground">
-            Для дохода продублируйте команду и замените <code>"type":"expense"</code> на <code>"type":"income"</code> и пункты меню на доходные категории.
-            Операция появится в кабинете в течение секунды после следующей загрузки страницы «Финансы».
-          </p>
+          <div className="rounded-lg border border-border bg-background/40 p-3 space-y-2 text-xs">
+            <div className="font-medium text-sm">Для продвинутых: команда на iPhone</div>
+            <div>В приложении <b>«Команды»</b> создайте команду: «Запросить ввод» (число) → «Получить содержимое URL»:</div>
+            <ul className="list-disc list-inside ml-2 space-y-1">
+              <li>Метод: <b>POST</b></li>
+              <li>URL: <code className="break-all">{API_URL}/api/tx?key={syncKey}</code></li>
+              <li>Заголовок: <code>Content-Type: application/json</code></li>
+              <li>Тело (JSON): <code>{'{"type":"expense","amount":500,"category":"Еда"}'}</code></li>
+            </ul>
+            <div className="text-muted-foreground">Ваш ключ синхронизации:</div>
+            <code className="block rounded bg-muted/60 p-2 break-all">{syncKey}</code>
+          </div>
         </div>
       </DialogContent>
     </Dialog>
@@ -83,18 +77,20 @@ function IphoneGuide({ cfg, onClose }: { cfg: SyncConfig; onClose: () => void })
 }
 
 export default function FinancePage() {
+  const { currentUser } = useStore()
   const [localTxs, setLocalTxs] = useLocalState<Tx[]>('bfa-finance-v1', [])
-  const [syncCfg, setSyncCfg] = useState<SyncConfig | null>(() => getSyncConfig())
+  const [syncKey, setSyncKey] = useState<string | null>(() => getWorkerSyncKey())
   const [remoteTxs, setRemoteTxs] = useState<Tx[] | null>(null)
   const [syncError, setSyncError] = useState<string | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
-
-  // Подключение
-  const [patDraft, setPatDraft] = useState('')
   const [connecting, setConnecting] = useState(false)
 
+  const hasTg = !!currentUser?.telegramId
+  const txs = syncKey ? remoteTxs : localTxs
+  const today = new Date()
   const [anchor, setAnchor] = useState(() => new Date())
+  const monthKey = `${anchor.getFullYear()}-${String(anchor.getMonth() + 1).padStart(2, '0')}`
   const [type, setType] = useState<'income' | 'expense'>('expense')
   const [amount, setAmount] = useState('')
   const [category, setCategory] = useState(CATEGORIES.expense[0])
@@ -104,9 +100,6 @@ export default function FinancePage() {
   })
   const [note, setNote] = useState('')
 
-  const txs = syncCfg ? remoteTxs : localTxs
-  const today = new Date()
-  const monthKey = `${anchor.getFullYear()}-${String(anchor.getMonth() + 1).padStart(2, '0')}`
   const monthTx = useMemo(
     () => (txs ?? []).filter((t) => t.date.startsWith(monthKey)).sort((a, b) => b.date.localeCompare(a.date)),
     [txs, monthKey],
@@ -131,11 +124,11 @@ export default function FinancePage() {
     return out
   }, [txs, anchor])
 
-  const reloadRemote = async (cfg: SyncConfig) => {
+  const reloadRemote = async (key: string) => {
     setSyncing(true)
-    setSyncError(null)
     try {
-      setRemoteTxs(await listRemoteTransactions(cfg))
+      setRemoteTxs(await listWorkerTransactions(key))
+      setSyncError(null)
     } catch (e) {
       setSyncError(String(e).slice(0, 120))
     } finally {
@@ -143,34 +136,34 @@ export default function FinancePage() {
     }
   }
 
+  // Загрузка при входе + автоподтягивание записей из бота каждые 30 секунд
   useEffect(() => {
-    if (syncCfg) reloadRemote(syncCfg)
+    if (!syncKey) return
+    void reloadRemote(syncKey)
+    const t = setInterval(() => void reloadRemote(syncKey), 30000)
+    return () => clearInterval(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [syncCfg?.syncKey])
+  }, [syncKey])
 
-  const connect = async () => {
-    const pat = patDraft.trim()
-    if (!pat) return
+  const enableSync = async () => {
     setConnecting(true)
+    setSyncError(null)
     try {
-      const login = await checkPat(pat)
-      if (!login) {
-        setSyncError('Токен не подошёл — проверьте, что вставлен полный токен')
+      const key = await requestWorkerSyncKey()
+      if (!key) {
+        setSyncError('Не получилось включить синхронизацию. Выйдите из кабинета и войдите заново через Telegram.')
         return
       }
-      const existing = getSyncConfig()
-      const cfg: SyncConfig = { pat, syncKey: existing?.syncKey ?? newSyncKey() }
-      setSyncConfig(cfg)
-      setSyncCfg(cfg)
-      setPatDraft('')
+      setWorkerSyncKey(key)
+      setSyncKey(key)
     } finally {
       setConnecting(false)
     }
   }
 
-  const disconnect = () => {
-    setSyncConfig(null)
-    setSyncCfg(null)
+  const disableSync = () => {
+    setWorkerSyncKey(null)
+    setSyncKey(null)
     setRemoteTxs(null)
   }
 
@@ -182,26 +175,26 @@ export default function FinancePage() {
   const add = async () => {
     const value = Math.round(Number(amount) * 100) / 100
     if (!value || value <= 0 || !date) return
-    const tx: Tx = { id: genId('tx'), type, amount: value, category, date, note: note.trim() }
-    if (syncCfg) {
+    const noteTrim = note.trim()
+    if (syncKey) {
       try {
-        await pushRemoteTransaction(syncCfg, tx)
-        setRemoteTxs((prev) => [...(prev ?? []), tx])
+        const saved = await pushWorkerTransaction(syncKey, { type, amount: value, category, date, note: noteTrim })
+        setRemoteTxs((prev) => [...(prev ?? []), saved])
       } catch (e) {
-        setSyncError(`Не сохранилось на сервер: ${String(e).slice(0, 80)}`)
+        setSyncError(`Не сохранилось на сервере: ${String(e).slice(0, 80)}`)
         return
       }
     } else {
-      setLocalTxs((prev) => [...prev, tx])
+      setLocalTxs((prev) => [...prev, { id: genId('tx'), type, amount: value, category, date, note: noteTrim }])
     }
     setAmount('')
     setNote('')
   }
 
   const remove = async (tx: Tx) => {
-    if (syncCfg) {
+    if (syncKey) {
       try {
-        await deleteRemoteTransaction(syncCfg, tx.id)
+        await deleteWorkerTransaction(syncKey, tx.id)
         setRemoteTxs((prev) => (prev ?? []).filter((t) => t.id !== tx.id))
       } catch (e) {
         setSyncError(`Не удалилось на сервере: ${String(e).slice(0, 80)}`)
@@ -217,7 +210,7 @@ export default function FinancePage() {
         title="Финансы"
         description="Учёт доходов и расходов по месяцам: суммы, категории и баланс"
         action={
-          syncCfg ? (
+          syncKey ? (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
               <Cloud className="w-3.5 h-3.5" /> Синхронизация включена
             </span>
@@ -226,50 +219,46 @@ export default function FinancePage() {
       />
 
       {/* Блок синхронизации */}
-      {syncCfg ? (
+      {syncKey ? (
         <div className="bf-card p-4 mb-5 flex items-center gap-3 flex-wrap">
-          <Smartphone className="w-5 h-5 text-primary shrink-0" />
+          <Send className="w-5 h-5 text-primary shrink-0" />
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium">Данные синхронизируются с телефоном</div>
+            <div className="text-sm font-medium">Синхронизация с ботом работает</div>
             <div className="text-xs text-muted-foreground">
-              Добавляйте операции с iPhone — они появятся здесь автоматически.
+              Пишите боту @Bytefacegg_bot «500 еда» — операция появится здесь в течение 30 секунд.
               {syncing && ' Загрузка…'}
             </div>
           </div>
-          <Button variant="outline" size="sm" onClick={() => reloadRemote(syncCfg)} disabled={syncing}>
+          <Button variant="outline" size="sm" onClick={() => reloadRemote(syncKey)} disabled={syncing}>
             <RefreshCw className={cn('w-3.5 h-3.5', syncing && 'animate-spin')} /> Обновить
           </Button>
           <Button variant="outline" size="sm" onClick={() => setGuideOpen(true)}>
-            <Smartphone className="w-3.5 h-3.5" /> Инструкция для iPhone
+            <Smartphone className="w-3.5 h-3.5" /> С телефона
           </Button>
-          <Button variant="ghost" size="sm" onClick={disconnect} className="text-muted-foreground">
+          <Button variant="ghost" size="sm" onClick={disableSync} className="text-muted-foreground">
             <X className="w-3.5 h-3.5" /> Отключить
           </Button>
         </div>
-      ) : (
+      ) : hasTg ? (
         <div className="bf-card p-4 mb-5">
           <div className="flex items-start gap-3 flex-wrap">
             <CloudOff className="w-5 h-5 text-muted-foreground shrink-0 mt-0.5" />
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium">Синхронизация с iPhone выключена</div>
+              <div className="text-sm font-medium">Синхронизация с телефоном выключена</div>
               <div className="text-xs text-muted-foreground mt-0.5 mb-3">
-                Подключите GitHub-токен — операции будут храниться на сервере и появляться в кабинете
-                при добавлении с телефона.
+                Включите её — и операции из Telegram-бота будут сами появляться в этом разделе.
               </div>
-              <div className="flex gap-2 flex-wrap">
-                <Input
-                  value={patDraft}
-                  onChange={(e) => setPatDraft(e.target.value)}
-                  placeholder="GitHub Personal Access Token"
-                  type="password"
-                  className="w-72"
-                  aria-label="GitHub токен"
-                />
-                <Button onClick={connect} disabled={connecting || !patDraft.trim()}>
-                  <Cloud className="w-4 h-4" /> {connecting ? 'Проверка…' : 'Подключить'}
-                </Button>
-              </div>
+              <Button onClick={enableSync} disabled={connecting}>
+                <Cloud className="w-4 h-4" /> {connecting ? 'Подключение…' : 'Включить синхронизацию'}
+              </Button>
             </div>
+          </div>
+        </div>
+      ) : (
+        <div className="bf-card p-4 mb-5 flex items-center gap-3">
+          <CloudOff className="w-5 h-5 text-muted-foreground shrink-0" />
+          <div className="text-xs text-muted-foreground">
+            Войдите в кабинет через Telegram, чтобы включить синхронизацию финансов с ботом.
           </div>
         </div>
       )}
@@ -443,14 +432,14 @@ export default function FinancePage() {
             <Plus className="w-4 h-4" /> Добавить {type === 'income' ? 'доход' : 'расход'}
           </Button>
           <p className="text-[11px] text-muted-foreground leading-relaxed">
-            {syncCfg
+            {syncKey
               ? 'Операции сохраняются на сервере и доступны на всех устройствах.'
               : 'Без синхронизации данные хранятся локально в этом браузере.'}
           </p>
         </div>
       </div>
 
-      {guideOpen && syncCfg && <IphoneGuide cfg={syncCfg} onClose={() => setGuideOpen(false)} />}
+      {guideOpen && syncKey && <SyncGuide syncKey={syncKey} onClose={() => setGuideOpen(false)} />}
     </CabinetLayout>
   )
 }

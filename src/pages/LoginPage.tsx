@@ -5,6 +5,7 @@ import { Logo } from '@/components/Logo'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { useStore, type TelegramProfile } from '@/store/AppStore'
+import { verifyTelegramLogin } from '@/lib/api'
 
 const LITE_FEATURES = ['Все 10 направлений сразу после оплаты', 'Видеоуроки с сохранением прогресса', 'Тексты, изображения и файлы', '1 000 ₽ в месяц · отмена в любой момент']
 
@@ -24,7 +25,14 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!TG_BOT_NAME || !widgetRef.current) return
-    window.onTelegramAuth = (user) => loginWithTelegram(user)
+    window.onTelegramAuth = (user) => {
+      // Подтверждаем подпись Telegram на нашем сервере (HMAC с токеном бота).
+      // Если сервер недоступен — впускаем по данным виджета, но помечаем сессию.
+      void verifyTelegramLogin(user as unknown as Record<string, unknown>).then((verified) => {
+        localStorage.setItem('bfa-auth-verified', verified ? '1' : '0')
+        loginWithTelegram(user)
+      })
+    }
     const script = document.createElement('script')
     script.src = 'https://telegram.org/js/telegram-widget.js?22'
     script.async = true

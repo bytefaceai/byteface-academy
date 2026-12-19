@@ -1,0 +1,87 @@
+/**
+ * Клиент бэкенда ByteFace Academy (Cloudflare Worker).
+ * Идентичность — Telegram ID, подтверждённая подписью Login Widget на /api/verify.
+ */
+
+export const API_URL: string = import.meta.env.VITE_API_URL || 'https://bfa-api.byteface.workers.dev'
+
+export interface WorkerTx {
+  id: string
+  type: 'income' | 'expense'
+  amount: number
+  category: string
+  date: string
+  note?: string
+}
+
+const TG_PAYLOAD_KEY = 'bfa-tg-payload'
+const SYNC_KEY_STORAGE = 'bfa-worker-sync-v1'
+
+export function getTgPayload(): Record<string, unknown> | null {
+  try {
+    const raw = localStorage.getItem(TG_PAYLOAD_KEY)
+    return raw ? (JSON.parse(raw) as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
+export function getWorkerSyncKey(): string | null {
+  return localStorage.getItem(SYNC_KEY_STORAGE)
+}
+
+export function setWorkerSyncKey(key: string | null) {
+  if (key) localStorage.setItem(SYNC_KEY_STORAGE, key)
+  else localStorage.removeItem(SYNC_KEY_STORAGE)
+}
+
+async function call(path: string, init?: RequestInit): Promise<Response> {
+  return fetch(`${API_URL}${path}`, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+  })
+}
+
+/** Проверка подлинности данных Telegram Login Widget на сервере. */
+export async function verifyTelegramLogin(tg: Record<string, unknown>): Promise<boolean> {
+  try {
+    const res = await call('/api/verify', { method: 'POST', body: JSON.stringify({ tg }) })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+/** Персональный ключ синхронизации (выдаётся один раз, живёт вечно). */
+export async function requestWorkerSyncKey(): Promise<string | null> {
+  const tg = getTgPayload()
+  if (!tg) return null
+  try {
+    const res = await call('/api/key', { method: 'POST', body: JSON.stringify({ tg }) })
+    if (!res.ok) return null
+    const data = (await res.json()) as { key?: string }
+    return data.key ?? null
+  } catch {
+    return null
+  }
+}
+
+export async function listWorkerTransactions(key: string): Promise<WorkerTx[]> {
+  const res = await call(`/api/tx?key=${encodeURIComponent(key)}`)
+  if (!res.ok) throw new Error(`API ответил ${res.status}`)
+  const data = (await res.json()) as { txs?: WorkerTx[] }
+  return (data.txs ?? []).map((t) => ({ ...t, amount: Number(t.amount) || 0 }))
+}
+
+export async function pushWorkerTransaction(key: string, tx: Omit<WorkerTx, 'id'>): Promise<WorkerTx> {
+  const res = await call(`/api/tx?key=${encodeURIComponent(key)}`, { method: 'POST', body: JSON.stringify(tx) })
+  if (!res.ok) throw new Error(`API ответил ${res.status}`)
+  const data = (await res.json()) as { tx?: WorkerTx }
+  if (!data.tx) throw new Error('пустой ответ')
+  return data.tx
+}
+
+export async function deleteWorkerTransaction(key: string, id: string): Promise<void> {
+  const res = await call(`/api/tx?key=${encodeURIComponent(key)}&id=${encodeURIComponent(id)}`, { method: 'DELETE' })
+  if (!res.ok) throw new Error(`API ответил ${res.status}`)
+}

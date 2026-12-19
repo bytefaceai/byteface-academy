@@ -104,6 +104,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const userId = existing?.id ?? genId('u')
     setSessionId(userId)
     localStorage.setItem(SESSION_KEY, userId)
+    try {
+      localStorage.setItem('bfa-tg-payload', JSON.stringify(tg))
+    } catch {
+      /* квота — не критично */
+    }
     setState((s) => {
       const ex = s.users.find((u) => u.telegramId === tg.id)
       if (ex) {
