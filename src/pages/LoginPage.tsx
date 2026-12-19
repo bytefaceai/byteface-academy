@@ -52,11 +52,24 @@ export default function LoginPage() {
           }}
           aria-hidden
         />
+        <div className="absolute top-24 right-16 w-40 h-40 rounded-full border border-primary/20 pointer-events-none" aria-hidden />
+        <div className="absolute top-32 right-28 w-40 h-40 rounded-full border border-border pointer-events-none" aria-hidden />
+        <div
+          className="absolute -top-32 -right-32 w-[28rem] h-[28rem] rounded-full pointer-events-none"
+          style={{ background: 'radial-gradient(circle, hsl(38 85% 55% / 0.16), transparent 65%)' }}
+          aria-hidden
+        />
+        <div
+          className="absolute -bottom-40 -left-24 w-[26rem] h-[26rem] rounded-full pointer-events-none"
+          style={{ background: 'radial-gradient(circle, hsl(200 60% 55% / 0.12), transparent 65%)' }}
+          aria-hidden
+        />
         <div className="relative"><Logo /></div>
         <div className="max-w-lg space-y-8 relative">
           <div className="bf-eyebrow">Обучающая платформа</div>
           <h1 className="font-display font-bold text-[34px] leading-[1.25] tracking-tight">
-            Учитесь в своём темпе — от новичка до уверенного пользователя
+            Учитесь в своём темпе — от новичка до{' '}
+            <span className="bf-text-gradient">уверенного пользователя</span>
           </h1>
           <p className="text-muted-foreground text-lg leading-relaxed">
             Направления, уроки и автоматическое сохранение прогресса.
@@ -70,12 +83,15 @@ export default function LoginPage() {
               <TrendingUp className="w-4 h-4 text-primary" /> Прогресс до 90% просмотра
             </span>
           </div>
-          <div className="bf-card bg-card/80 backdrop-blur p-6 space-y-4">
+          <div className="bf-glass rounded-2xl p-6 space-y-4">
             <div className="flex items-baseline justify-between">
               <span className="font-display font-bold text-xl">Lite</span>
               <span className="text-sm text-muted-foreground">подписка</span>
             </div>
-            <div className="font-display font-bold text-3xl">1 000 ₽ <span className="text-base font-medium text-muted-foreground font-sans">/ месяц</span></div>
+            <div className="font-display font-bold text-3xl">
+              <span className="bf-text-gradient">1 000 ₽</span>{' '}
+              <span className="text-base font-medium text-muted-foreground font-sans">/ месяц</span>
+            </div>
             <ul className="space-y-2.5">
               {LITE_FEATURES.map((f) => (
                 <li key={f} className="flex gap-2.5 text-sm text-foreground/90">
@@ -90,8 +106,14 @@ export default function LoginPage() {
 
       {/* Форма входа */}
       <div className="flex items-center justify-center p-6 relative">
-        <div className="w-full max-w-sm space-y-8">
+        <div
+          className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[26rem] h-[26rem] rounded-full pointer-events-none"
+          style={{ background: 'radial-gradient(circle, hsl(38 85% 55% / 0.12), transparent 65%)' }}
+          aria-hidden
+        />
+        <div className="w-full max-w-sm space-y-6 relative">
           <div className="lg:hidden"><Logo /></div>
+          <div className="bf-glass rounded-2xl p-7 space-y-6">
           <div className="space-y-2">
             <div className="bf-eyebrow">Личный кабинет</div>
             <h2 className="font-display font-bold text-2xl tracking-tight">Вход</h2>
@@ -185,6 +207,7 @@ export default function LoginPage() {
           <p className="text-xs text-muted-foreground text-center">
             Продолжая, вы соглашаетесь с условиями оферты и политикой конфиденциальности.
           </p>
+          </div>
         </div>
       </div>
     </div>

@@ -50,7 +50,7 @@ export default function AdminDashboardPage() {
         {stats.map((s) => (
           <div key={s.label} className="bf-card bf-card-hover p-5">
             <div className="flex items-center gap-2.5 text-muted-foreground text-sm">
-              <span className="w-8 h-8 rounded-lg bg-primary/12 text-primary flex items-center justify-center">
+              <span className="w-9 h-9 rounded-xl bg-gradient-to-b from-primary/25 to-primary/10 text-primary flex items-center justify-center border border-primary/20 shadow-[0_4px_16px_-6px_hsl(38_85%_55%/0.5)]">
                 <s.icon className="w-4 h-4" />
               </span>
               {s.label}

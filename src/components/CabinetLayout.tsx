@@ -16,7 +16,7 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
     cn(
       'relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
       isActive
-        ? 'bg-accent text-foreground before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:h-5 before:w-[3px] before:rounded-full before:bg-primary'
+        ? 'relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all bg-gradient-to-r from-primary/15 to-primary/5 text-primary shadow-[inset_0_1px_0_hsl(38_85%_60%/0.15)] before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:h-5 before:w-[3px] before:rounded-full before:bg-gradient-to-b before:from-amber-300 before:to-amber-500 before:shadow-[0_0_10px_hsl(38_85%_55%/0.8)]'
         : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
     )
 
@@ -59,7 +59,7 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
 
       <div className="flex-1" />
 
-      <div className="rounded-lg border border-sidebar-border p-3 flex items-center gap-3">
+      <div className="rounded-xl border border-sidebar-border p-3 flex items-center gap-3 bg-gradient-to-b from-sidebar-accent/60 to-transparent">
         {currentUser?.photoUrl ? (
           <img
             src={currentUser.photoUrl}
@@ -95,7 +95,7 @@ export function CabinetLayout({ children }: { children: ReactNode }) {
     <div className="min-h-dvh flex">
       <div className="bf-atmosphere" aria-hidden />
       {/* Desktop sidebar */}
-      <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar-background p-4 sticky top-0 h-screen">
+      <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-sidebar-border bg-gradient-to-b from-sidebar-background via-sidebar-background to-background p-4 sticky top-0 h-screen">
         <div className="px-2 pt-1 pb-6">
           <Logo />
         </div>

@@ -22,10 +22,16 @@ function DirectionCard({ dir, locked }: { dir: Direction; locked: boolean }) {
         <img
           src={coverSvg(dir)}
           alt=""
-          className="w-full aspect-[5/3] object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+          className="w-full aspect-[5/3] object-cover transition-transform duration-500 group-hover:scale-[1.07]"
           loading="lazy"
         />
-        <span className="absolute top-3 left-3 rounded-md bg-background/75 backdrop-blur px-2 py-1 font-display text-[11px] font-bold text-foreground/90">
+        {/* Вуаль для глубины */}
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{ background: 'linear-gradient(180deg, transparent 45%, hsl(216 15% 5% / 0.55) 100%)' }}
+          aria-hidden
+        />
+        <span className="absolute top-3 left-3 rounded-md bg-background/75 backdrop-blur px-2 py-1 font-display text-[11px] font-bold text-primary">
           {String(dir.order).padStart(2, '0')}
         </span>
         {locked && (
@@ -44,7 +50,15 @@ function DirectionCard({ dir, locked }: { dir: Direction; locked: boolean }) {
         <p className="text-sm text-muted-foreground line-clamp-2 leading-relaxed">{dir.description}</p>
         <div className="flex items-center gap-3 pt-1">
           <ProgressBar value={percent} className="flex-1" />
-          <span className="text-xs font-semibold tabular-nums w-10 text-right">{percent}%</span>
+          <span
+            className={
+              percent > 0
+                ? 'text-xs font-bold tabular-nums w-10 text-right bf-text-gradient'
+                : 'text-xs font-semibold tabular-nums w-10 text-right text-muted-foreground'
+            }
+          >
+            {percent}%
+          </span>
         </div>
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" /> {lessons.length} уроков</span>
@@ -78,7 +92,7 @@ export default function DirectionsPage() {
         }
       />
       {active && sub && (
-        <div className="mb-6 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm flex items-center gap-2">
+        <div className="mb-6 rounded-xl border border-primary/25 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-4 py-3 text-sm flex items-center gap-2 shadow-[0_8px_30px_-16px_hsl(38_85%_55%/0.4)]">
           <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
           Доступ открыт · тариф {lite.name} · {formatDate(sub.endsAt)} окончание
         </div>
