@@ -16,6 +16,8 @@ import AdminLessonEditorPage from '@/pages/AdminLessonEditorPage'
 import AdminUsersPage from '@/pages/AdminUsersPage'
 import AdminPaymentsPage from '@/pages/AdminPaymentsPage'
 import AdminPlansPage from '@/pages/AdminPlansPage'
+import TrackerPage from '@/pages/TrackerPage'
+import PlannerPage from '@/pages/PlannerPage'
 
 function RequireAuth({ children, admin = false }: { children: ReactNode; admin?: boolean }) {
   const { currentUser } = useStore()
@@ -46,6 +48,8 @@ export default function App() {
         <Route path="/directions/:id" element={<RequireAuth><DirectionPage /></RequireAuth>} />
         <Route path="/lessons/:id" element={<RequireAuth><LessonPage /></RequireAuth>} />
         <Route path="/subscription" element={<RequireAuth><SubscriptionPage /></RequireAuth>} />
+        <Route path="/tracker" element={<RequireAuth><TrackerPage /></RequireAuth>} />
+        <Route path="/planner" element={<RequireAuth><PlannerPage /></RequireAuth>} />
         <Route path="/admin" element={<RequireAuth admin><AdminDashboardPage /></RequireAuth>} />
         <Route path="/admin/directions" element={<RequireAuth admin><AdminDirectionsPage /></RequireAuth>} />
         <Route path="/admin/directions/:id/lessons" element={<RequireAuth admin><AdminLessonsPage /></RequireAuth>} />
