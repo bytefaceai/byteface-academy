@@ -19,12 +19,12 @@ export default function Snowfall({ count = 110 }: { count?: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const canvas = ref.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     let w = 0
     let h = 0
     let raf = 0
@@ -53,8 +53,30 @@ export default function Snowfall({ count = 110 }: { count?: number }) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     }
 
+    const draw = () => {
+      ctx.clearRect(0, 0, w, h)
+      for (const f of flakes) {
+        ctx.beginPath()
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2)
+        ctx.fillStyle = `rgba(255, 255, 255, ${f.opacity})`
+        ctx.fill()
+      }
+    }
+
     resize()
     for (let i = 0; i < count; i++) flakes.push(spawn(true))
+
+    const onResize = () => {
+      resize()
+      if (reduced) draw()
+    }
+
+    if (reduced) {
+      // Уважаем «уменьшить анимацию»: снежинки рисуем, но без движения.
+      draw()
+      window.addEventListener('resize', onResize)
+      return () => window.removeEventListener('resize', onResize)
+    }
 
     const tick = () => {
       ctx.clearRect(0, 0, w, h)
