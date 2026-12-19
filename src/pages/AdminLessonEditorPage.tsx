@@ -33,7 +33,7 @@ function BlockEditDialog({ block, onClose }: { block: Block | null; onClose: () 
   }
 
   return (
-    <Dialog open={block !== null} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
@@ -229,7 +229,7 @@ export default function AdminLessonEditorPage() {
         </div>
       </div>
 
-      <BlockEditDialog block={editingBlock} onClose={() => setEditingBlock(null)} />
+      {editingBlock !== null && <BlockEditDialog block={editingBlock} onClose={() => setEditingBlock(null)} />}
     </CabinetLayout>
   )
 }

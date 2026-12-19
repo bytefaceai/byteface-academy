@@ -22,7 +22,7 @@ function DirectionDialog({ initial, onClose }: { initial: Direction | 'new' | nu
       ? { id: '', title: `Направление ${maxOrder + 1}`, description: '', cover: maxOrder % 10, order: maxOrder + 1, status: 'published' }
       : initial,
   )
-  const open = initial !== null
+  const open = true
 
   const save = () => {
     if (initial === 'new') addDirectionWithData(form)
@@ -175,7 +175,7 @@ export default function AdminDirectionsPage() {
         })}
       </div>
 
-      <DirectionDialog initial={editing} onClose={() => setEditing(null)} />
+      {editing !== null && <DirectionDialog initial={editing} onClose={() => setEditing(null)} />}
     </CabinetLayout>
   )
 }
