@@ -1,6 +1,6 @@
 import { NavLink, useNavigate } from 'react-router'
 import {
-  BookOpen, CalendarDays, ChevronLeft, CreditCard, LayoutGrid, LogOut, Menu, ShieldCheck, Target, Users, Wallet, LayoutDashboard, Tag,
+  BookOpen, CalendarDays, ChevronLeft, CreditCard, Flag, LayoutGrid, LogOut, Menu, PiggyBank, ShieldCheck, Target, Users, Wallet, LayoutDashboard, Tag,
 } from 'lucide-react'
 import { Logo } from '@/components/Logo'
 import { Button } from '@/components/ui/button'
@@ -42,6 +42,12 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
       </NavLink>
       <NavLink to="/planner" className={itemCls} onClick={onNavigate}>
         <CalendarDays className="w-4 h-4" /> Персональный планер
+      </NavLink>
+      <NavLink to="/finance" className={itemCls} onClick={onNavigate}>
+        <PiggyBank className="w-4 h-4" /> Финансы
+      </NavLink>
+      <NavLink to="/goals" className={itemCls} onClick={onNavigate}>
+        <Flag className="w-4 h-4" /> Цели на год
       </NavLink>
 
       {currentUser?.role === 'admin' && (
