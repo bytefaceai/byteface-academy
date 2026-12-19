@@ -1,73 +1,45 @@
-# React + TypeScript + Vite
+# ByteFace Academy
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Обучающая платформа: направления, видеоуроки с прогрессом просмотра, подписка Lite, админ-панель.
 
-Currently, two official plugins are available:
+Стек: React 19 + TypeScript + Vite + Tailwind CSS + shadcn/ui. Данные демо-режима хранятся в `localStorage`.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Запуск локально
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm install
+npm run dev        # http://localhost:3000
+npm run build      # сборка в dist/ (базовый путь '/')
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## Переменные окружения
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+Копировать `.env.example` → `.env`:
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+| Переменная | Назначение |
+|---|---|
+| `VITE_TELEGRAM_BOT_NAME` | Юзернейм бота (без @) для Telegram Login Widget. Домен привязать через @BotFather (`/setdomain`). Без неё — демо-вход. |
+| `VITE_TRIBUTE_PAY_URL` | Ссылка на товар «Подписка Lite» из Tribute. Без неё — демо-оплата. |
+
+## Публикация на GitHub Pages
+
+Сборка для Pages живёт на подпути `/<repo>/` (задаётся `GH_PAGES_BASE`).
+
+```bash
+npm install
+MSYS_NO_PATHCONV=1 GH_PAGES_BASE=/byteface-academy/ npx vite build
+git checkout gh-pages
+git rm -rf .
+cp dist/index.html dist/404.html .
+cp -r dist/assets .
+git add -A && git commit -m "deploy"
+git push origin gh-pages
 ```
+
+В настройках репозитория GitHub: **Settings → Pages → Source: Deploy from a branch → gh-pages /(root)**.
+Сайт будет доступен по адресу `https://<логин>.github.io/byteface-academy/`.
+
+## Оплата
+
+Сценарий оплаты подписки Lite подготовлен под [Tribute](https://tribute.tg): инструкция и образец
+серверного вебхука — в [`payments/README.md`](payments/README.md).
