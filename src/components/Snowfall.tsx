@@ -84,7 +84,7 @@ export default function Snowfall({ count = 110 }: { count?: number }) {
     <canvas
       ref={ref}
       aria-hidden
-      className="pointer-events-none fixed inset-0 z-[5]"
+      className="pointer-events-none fixed inset-0 z-[-1]"
     />
   )
 }
