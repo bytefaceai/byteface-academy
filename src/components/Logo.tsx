@@ -6,7 +6,7 @@ export function Logo({ compact = false }: { compact?: boolean }) {
       <img
         src={logoWordmark}
         alt="ByteFace Academy"
-        className="h-7 w-auto select-none"
+        className="h-8 w-auto select-none"
         draggable={false}
       />
     )
@@ -15,7 +15,7 @@ export function Logo({ compact = false }: { compact?: boolean }) {
     <img
       src={logoWordmark}
       alt="ByteFace Academy"
-      className="h-9 w-auto select-none"
+      className="h-14 w-auto mx-auto select-none"
       draggable={false}
     />
   )

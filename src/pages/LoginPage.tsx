@@ -64,7 +64,7 @@ export default function LoginPage() {
           style={{ background: 'radial-gradient(circle, hsl(200 60% 55% / 0.12), transparent 65%)' }}
           aria-hidden
         />
-        <div className="relative"><Logo /></div>
+        <div className="relative flex justify-center"><Logo /></div>
         <div className="max-w-lg space-y-8 relative">
           <div className="bf-eyebrow">Обучающая платформа</div>
           <h1 className="font-display font-bold text-[34px] leading-[1.25] tracking-tight">
