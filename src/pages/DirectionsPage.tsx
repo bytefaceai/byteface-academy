@@ -92,7 +92,7 @@ export default function DirectionsPage() {
         }
       />
       {active && sub && (
-        <div className="mb-6 rounded-xl border border-primary/25 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-4 py-3 text-sm flex items-center gap-2 shadow-[0_8px_30px_-16px_hsl(38_85%_55%/0.4)]">
+        <div className="mb-6 rounded-xl border border-primary/20 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-4 py-3 text-sm flex items-center gap-2 shadow-[0_8px_30px_-16px_hsl(0_0%_100%/0.3)]">
           <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
           Доступ открыт · тариф {lite.name} · {formatDate(sub.endsAt)} окончание
         </div>

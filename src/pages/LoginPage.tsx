@@ -56,7 +56,7 @@ export default function LoginPage() {
         <div className="absolute top-32 right-28 w-40 h-40 rounded-full border border-border pointer-events-none" aria-hidden />
         <div
           className="absolute -top-32 -right-32 w-[28rem] h-[28rem] rounded-full pointer-events-none"
-          style={{ background: 'radial-gradient(circle, hsl(38 85% 55% / 0.16), transparent 65%)' }}
+          style={{ background: 'radial-gradient(circle, hsl(0 0% 100% / 0.09), transparent 65%)' }}
           aria-hidden
         />
         <div
@@ -108,7 +108,7 @@ export default function LoginPage() {
       <div className="flex items-center justify-center p-6 relative">
         <div
           className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[26rem] h-[26rem] rounded-full pointer-events-none"
-          style={{ background: 'radial-gradient(circle, hsl(38 85% 55% / 0.12), transparent 65%)' }}
+          style={{ background: 'radial-gradient(circle, hsl(0 0% 100% / 0.07), transparent 65%)' }}
           aria-hidden
         />
         <div className="w-full max-w-sm space-y-6 relative">

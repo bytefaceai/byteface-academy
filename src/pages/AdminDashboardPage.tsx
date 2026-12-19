@@ -50,7 +50,7 @@ export default function AdminDashboardPage() {
         {stats.map((s) => (
           <div key={s.label} className="bf-card bf-card-hover p-5">
             <div className="flex items-center gap-2.5 text-muted-foreground text-sm">
-              <span className="w-9 h-9 rounded-xl bg-gradient-to-b from-primary/25 to-primary/10 text-primary flex items-center justify-center border border-primary/20 shadow-[0_4px_16px_-6px_hsl(38_85%_55%/0.5)]">
+              <span className="w-9 h-9 rounded-xl bg-gradient-to-b from-primary/25 to-primary/10 text-primary flex items-center justify-center border border-primary/20 shadow-[0_4px_16px_-6px_hsl(0_0%_100%/0.35)]">
                 <s.icon className="w-4 h-4" />
               </span>
               {s.label}
@@ -75,7 +75,7 @@ export default function AdminDashboardPage() {
                   labelStyle={{ color: 'hsl(var(--foreground))' }}
                 />
                 <Area yAxisId="l" type="monotone" dataKey="registrations" name="Регистрации" stroke="hsl(var(--primary))" fill="hsl(var(--primary) / 0.15)" strokeWidth={2} />
-                <Area yAxisId="r" type="monotone" dataKey="revenue" name="Выручка, ₽" stroke="#7fa88f" fill="#7fa88f22" strokeWidth={2} />
+                <Area yAxisId="r" type="monotone" dataKey="revenue" name="Выручка, ₽" stroke="hsl(0 0% 45%)" fill="hsl(0 0% 45% / 0.18)" strokeWidth={2} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
