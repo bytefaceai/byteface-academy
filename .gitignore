@@ -27,3 +27,5 @@ dist-ssr
 .env
 .env.*
 !.env.example
+cardlink-v2.txt
+check*.mjs
