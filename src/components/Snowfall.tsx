@@ -56,6 +56,8 @@ export default function Snowfall({ count = 110 }: { count?: number }) {
     for (let i = 0; i < count; i++) flakes.push(spawn(true))
 
     const tick = () => {
+      // Панель может открыться с нулевым размером и не прислать resize — подстраховываемся.
+      if (w !== window.innerWidth || h !== window.innerHeight) resize()
       ctx.clearRect(0, 0, w, h)
       for (const f of flakes) {
         f.driftPhase += 0.008
