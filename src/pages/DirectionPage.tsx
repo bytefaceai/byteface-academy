@@ -2,7 +2,7 @@ import { Link, Navigate, useParams } from 'react-router'
 import { CheckCircle2, ChevronRight, Clock, PlayCircle } from 'lucide-react'
 import { CabinetLayout, PageHeader } from '@/components/CabinetLayout'
 import { ProgressBar } from '@/components/ProgressBar'
-import { coverSvg } from '@/data/seed'
+import { directionCover } from '@/data/seed'
 import { useStore } from '@/store/AppStore'
 import { cn } from '@/lib/utils'
 
@@ -30,7 +30,7 @@ export default function DirectionPage() {
 
       <div className="bf-card overflow-hidden mb-8">
         <div className="grid sm:grid-cols-[220px_1fr]">
-          <img src={coverSvg(dir)} alt="" className="w-full h-full object-cover aspect-[5/3] sm:aspect-auto" />
+          <img src={directionCover(dir)} alt="" className="w-full h-full object-cover aspect-[5/3] sm:aspect-auto" />
           <div className="p-6 flex flex-col justify-center gap-4">
             <div className="flex items-center gap-3 text-sm text-muted-foreground flex-wrap">
               <span className="inline-flex items-center gap-1.5"><PlayCircle className="w-4 h-4" /> {total} уроков</span>

@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { ArrowRight, CheckCircle2, Clock, Lock } from 'lucide-react'
 import { CabinetLayout, PageHeader } from '@/components/CabinetLayout'
 import { ProgressBar } from '@/components/ProgressBar'
-import { coverSvg, formatDate } from '@/data/seed'
+import { directionCover, formatDate } from '@/data/seed'
 import { useStore } from '@/store/AppStore'
 import { PLANS } from '@/data/seed'
 import type { Direction } from '@/types'
@@ -20,7 +20,7 @@ function DirectionCard({ dir, locked }: { dir: Direction; locked: boolean }) {
     >
       <div className="relative overflow-hidden">
         <img
-          src={coverSvg(dir)}
+          src={directionCover(dir)}
           alt=""
           className="w-full aspect-[5/3] object-cover transition-transform duration-500 group-hover:scale-[1.07]"
           loading="lazy"

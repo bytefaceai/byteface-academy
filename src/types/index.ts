@@ -48,7 +48,8 @@ export interface Direction {
   id: string
   title: string
   description: string
-  cover: number // индекс палитры обложек 0..9
+  cover: number // индекс палитры обложек 0..9 (SVG-заглушка)
+  coverImage?: string // фирменная картинка-обложка (если задана — приоритетнее SVG)
   order: number
   status: DirectionStatus
 }

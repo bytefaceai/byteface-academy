@@ -4,7 +4,7 @@ import type {
   AppState, Block, BlockPayload, BlockType, Direction, Lesson, Payment, Progress, User,
 } from '@/types'
 
-const STATE_KEY = 'bfa-state-v1'
+const STATE_KEY = 'bfa-state-v2'
 const SESSION_KEY = 'bfa-session-v1'
 
 /** Профиль, который присылает Telegram Login Widget после подтверждения входа. */

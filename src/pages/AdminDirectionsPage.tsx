@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog'
-import { COVER_PALETTE, coverSvg } from '@/data/seed'
+import { COVER_PALETTE, coverSvg, directionCover } from '@/data/seed'
 import { useStore } from '@/store/AppStore'
 import type { Direction } from '@/types'
 import { cn } from '@/lib/utils'
@@ -122,7 +122,7 @@ export default function AdminDirectionsPage() {
           return (
             <div key={dir.id} className={cn('bf-card overflow-hidden', dir.status === 'hidden' && 'opacity-60')}>
               <div className="relative">
-                <img src={coverSvg(dir)} alt="" className="w-full aspect-[5/3] object-cover" />
+                <img src={directionCover(dir)} alt="" className="w-full aspect-[5/3] object-cover" />
                 {dir.status === 'hidden' && (
                   <div className="absolute inset-0 bg-background/60 flex items-center justify-center">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-background border border-border px-3 py-1 text-xs font-medium">

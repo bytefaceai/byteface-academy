@@ -1,4 +1,9 @@
 import type { AppState, Block, Direction, Lesson, Payment, Plan, User } from '@/types'
+import coverBinary from '@/assets/covers/cover-binary.jpg'
+import coverFinancial from '@/assets/covers/cover-financial.jpg'
+import coverAiOfmAuto from '@/assets/covers/cover-ai-ofm-auto.jpg'
+import coverAiOfmCreator from '@/assets/covers/cover-ai-ofm-creator.jpg'
+import coverAiOfmMgmt from '@/assets/covers/cover-ai-ofm-mgmt.jpg'
 
 export const PLANS: Plan[] = [
   { code: 'lite', name: 'Lite', price: 1000, periodDays: 30, selfBuy: true },
@@ -28,17 +33,52 @@ export const COVER_PALETTE = [
 let seq = 0
 const uid = (p: string) => `${p}_${(++seq).toString(36)}${Math.random().toString(36).slice(2, 8)}`
 
-const DIRECTION_TOPICS = [
-  'основы работы с данными',
-  'визуальная коммуникация',
-  'цифровые инструменты',
-  'основы программирования',
-  'работа с текстами',
-  'планирование проектов',
-  'безопасность в сети',
-  'аналитика и метрики',
-  'продукт и пользователь',
-  'автоматизация рутины',
+const DIRECTIONS_SEED: { title: string; description: string; coverImage?: string }[] = [
+  {
+    title: 'Бинарные опционы: с нуля до профита',
+    description: 'Стратегии, риск-менеджмент и практика на живых графиках. Без воды — только то, что реально работает.',
+    coverImage: coverBinary,
+  },
+  {
+    title: 'Финансовая грамотность',
+    description: 'Разбираемся в инвестициях и криптовалютах: как сохранять и приумножать деньги без иллюзий.',
+    coverImage: coverFinancial,
+  },
+  {
+    title: 'AI OFM: заработок на автопилоте',
+    description: 'Пошаговая система запуска автоматизированных онлайн-моделей — от первого дохода до масштабирования.',
+    coverImage: coverAiOfmAuto,
+  },
+  {
+    title: 'AI OFM: creator economy',
+    description: 'Новая эпоха креаторской экономики: AI-модели, контент и запуск собственной «империи».',
+    coverImage: coverAiOfmCreator,
+  },
+  {
+    title: 'Менеджмент AI OFM',
+    description: 'Управляем AI-моделями как бизнесом: платформа, метрики, команда и рост дохода.',
+    coverImage: coverAiOfmMgmt,
+  },
+  {
+    title: 'Копирайтинг, который продаёт',
+    description: 'Тексты для соцсетей, лендингов и рассылок: от цепляющего заголовка до призыва к действию.',
+  },
+  {
+    title: 'Проекты без хаоса',
+    description: 'Дедлайны, спринты и команда: как доводить начатое до результата без бессонных ночей.',
+  },
+  {
+    title: 'Цифровая безопасность и анонимность',
+    description: 'Пароли, шифрование, приватность: защищаем деньги и данные в сети.',
+  },
+  {
+    title: 'Продукт и пользователь',
+    description: 'Как понять, что людям правда нужно, и собрать продукт, за который платят.',
+  },
+  {
+    title: 'Автоматизация рутины',
+    description: 'Боты и скрипты, которые работают за вас, пока вы занимаетесь главным.',
+  },
 ]
 
 const LESSON_WORDS = ['Введение', 'Базовые понятия', 'Практика', 'Разбор ошибок', 'Инструменты', 'Итоги и следующие шаги']
@@ -102,11 +142,13 @@ function buildSeed(): AppState {
 
   for (let d = 0; d < 10; d++) {
     const dirId = uid('dir')
+    const seed = DIRECTIONS_SEED[d]
     directions.push({
       id: dirId,
-      title: `Направление ${d + 1}`,
-      description: `Базовый курс: ${DIRECTION_TOPICS[d]}. Для новичков и тех, кто уже немного знаком с темой.`,
+      title: seed.title,
+      description: seed.description,
       cover: d,
+      coverImage: seed.coverImage,
       order: d + 1,
       status: 'published',
     })
@@ -125,10 +167,10 @@ function buildSeed(): AppState {
       const add = (type: Block['type'], order: number, payload: Block['payload']) =>
         blocks.push({ id: uid('blk'), lessonId, type, order, payload })
 
-      add('text', 1, { heading: 'О чём урок', text: TEXT_STUB(title, DIRECTION_TOPICS[d]) })
+      add('text', 1, { heading: 'О чём урок', text: TEXT_STUB(title, DIRECTIONS_SEED[d].title) })
       add('video', 2, { heading: 'Видеоурок', durationSec: 150 + ((d * 7 + l * 13) % 8) * 45 })
       if ((d + l) % 2 === 0) add('image', 3, { heading: 'Схема и пример' })
-      if ((d + l) % 3 === 0) add('text', 4, { heading: 'Конспект', text: TEXT_STUB(title + ' — конспект', DIRECTION_TOPICS[d]) })
+      if ((d + l) % 3 === 0) add('text', 4, { heading: 'Конспект', text: TEXT_STUB(title + ' — конспект', DIRECTIONS_SEED[d].title) })
       add('file', (d + l) % 2 === 0 ? ((d + l) % 3 === 0 ? 5 : 4) : 3, {
         heading: 'Материалы к уроку',
         fileName: `napravlenie-${d + 1}_urok-${l + 1}_materialy.txt`,
@@ -258,6 +300,11 @@ export function coverSvg(dir: Direction): string {
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120">` +
     `<rect width="200" height="120" fill="${p.bg}"/>${art}</svg>`
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
+}
+
+/** Обложка направления: фирменная картинка, если задана, иначе SVG-заглушка по палитре. */
+export function directionCover(dir: Direction): string {
+  return dir.coverImage || coverSvg(dir)
 }
 
 export function lessonImageSvg(_lessonTitle: string, seedNum: number): string {
