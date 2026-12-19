@@ -97,7 +97,7 @@ export default function DirectionsPage() {
           Доступ открыт · тариф {lite.name} · {formatDate(sub.endsAt)} окончание
         </div>
       )}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
         {directions.map((d) => (
           <DirectionCard key={d.id} dir={d} locked={!active} />
         ))}
