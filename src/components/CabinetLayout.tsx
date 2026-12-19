@@ -16,7 +16,7 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
     cn(
       'relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
       isActive
-        ? 'relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all bg-gradient-to-r from-primary/15 to-primary/5 text-primary shadow-[inset_0_1px_0_hsl(0_0%_100%/0.12)] before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:h-5 before:w-[3px] before:rounded-full before:bg-gradient-to-b before:from-white before:to-neutral-400 before:shadow-[0_0_10px_hsl(0_0%_100%/0.7)]'
+        ? 'relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all bg-gradient-to-r from-primary/25 via-primary/15 to-transparent text-primary shadow-[inset_0_1px_0_hsl(265_95%_82%/0.18),0_0_28px_-8px_hsl(272_90%_60%/0.55)] before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:h-5 before:w-[3px] before:rounded-full before:bg-gradient-to-b before:from-[hsl(262,95%,80%)] before:to-[hsl(290,85%,60%)] before:shadow-[0_0_12px_hsl(272_90%_65%/0.9)]'
         : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
     )
 
