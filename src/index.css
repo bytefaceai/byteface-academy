@@ -4,33 +4,33 @@
 
 @layer base {
   :root {
-    --background: 216 15% 6%;
+    --background: 222 22% 4%;
     --foreground: 220 14% 92%;
-    --card: 216 14% 9%;
+    --card: 220 16% 7%;
     --card-foreground: 220 14% 92%;
-    --popover: 216 14% 10%;
+    --popover: 220 16% 8%;
     --popover-foreground: 220 14% 92%;
     --primary: 38 74% 56%;
     --primary-foreground: 33 45% 10%;
-    --secondary: 216 10% 14%;
+    --secondary: 220 12% 12%;
     --secondary-foreground: 220 14% 92%;
-    --muted: 216 10% 13%;
-    --muted-foreground: 218 9% 62%;
-    --accent: 216 10% 16%;
+    --muted: 220 12% 11%;
+    --muted-foreground: 218 9% 60%;
+    --accent: 220 12% 13%;
     --accent-foreground: 220 14% 92%;
     --destructive: 6 58% 52%;
     --destructive-foreground: 0 0% 98%;
-    --border: 216 10% 18%;
-    --input: 216 10% 18%;
+    --border: 220 11% 15%;
+    --input: 220 11% 15%;
     --ring: 38 74% 56%;
     --radius: 0.625rem;
-    --sidebar-background: 216 16% 8%;
-    --sidebar-foreground: 220 10% 78%;
+    --sidebar-background: 222 20% 5%;
+    --sidebar-foreground: 220 10% 75%;
     --sidebar-primary: 38 74% 56%;
     --sidebar-primary-foreground: 33 45% 10%;
-    --sidebar-accent: 216 10% 15%;
+    --sidebar-accent: 220 12% 12%;
     --sidebar-accent-foreground: 220 14% 92%;
-    --sidebar-border: 216 10% 16%;
+    --sidebar-border: 220 11% 13%;
     --sidebar-ring: 38 74% 56%;
   }
 }
@@ -59,13 +59,13 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: hsl(216 10% 20%);
+    background: hsl(220 12% 18%);
     border-radius: 8px;
     border: 2px solid hsl(var(--background));
   }
 }
 
-/* Атмосфера фона: многослойные свечения, точечная сетка, линии-штрихи */
+/* Атмосфера фона: зерно (шум), многослойные свечения, двойная сетка */
 @layer components {
   .bf-atmosphere {
     position: fixed;
@@ -73,8 +73,10 @@
     z-index: -1;
     pointer-events: none;
     background:
-      radial-gradient(62rem 38rem at 92% -14%, hsl(var(--primary) / 0.11), transparent 62%),
-      radial-gradient(48rem 34rem at -14% 108%, hsl(200 45% 45% / 0.1), transparent 60%),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E")
+        0 0 / 200px 200px repeat,
+      radial-gradient(62rem 38rem at 92% -14%, hsl(var(--primary) / 0.1), transparent 62%),
+      radial-gradient(48rem 34rem at -14% 108%, hsl(200 45% 45% / 0.09), transparent 60%),
       radial-gradient(42rem 30rem at 55% 120%, hsl(38 85% 52% / 0.06), transparent 65%);
   }
   .bf-atmosphere::before {
@@ -97,7 +99,7 @@
 
   .bf-card {
     @apply bg-card border border-border rounded-xl relative;
-    background-image: linear-gradient(180deg, hsl(220 16% 12% / 0.75), hsl(var(--card)) 45%);
+    background-image: linear-gradient(180deg, hsl(220 16% 10% / 0.8), hsl(var(--card)) 45%);
     box-shadow: inset 0 1px 0 hsl(220 20% 85% / 0.05), 0 1px 2px rgb(0 0 0 / 0.45);
   }
   .bf-card-hover {
