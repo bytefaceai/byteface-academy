@@ -1,15 +1,22 @@
-import { useMemo, useState } from 'react'
-import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, PiggyBank, Plus, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import {
+  ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Cloud, CloudOff, PiggyBank, Plus, RefreshCw, Smartphone, Trash2, X,
+} from 'lucide-react'
 import {
   Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import { CabinetLayout, PageHeader } from '@/components/CabinetLayout'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useLocalState } from '@/hooks/use-local-state'
-import { addMonths, dayISO, MONTHS_NOM, MONTHS_GEN } from '@/lib/dates'
+import { addMonths, MONTHS_GEN, MONTHS_NOM } from '@/lib/dates'
+import {
+  checkPat, deleteRemoteTransaction, getSyncConfig, listRemoteTransactions,
+  newSyncKey, pushRemoteTransaction, setSyncConfig, type RemoteTx, type SyncConfig,
+} from '@/lib/sync'
 import { genId } from '@/store/AppStore'
 import { cn } from '@/lib/utils'
 
@@ -21,31 +28,87 @@ const CATEGORIES = {
   expense: ['Еда', 'Транспорт', 'Жильё', 'Развлечения', 'Одежда', 'Здоровье', 'Обучение', 'Прочее'],
 }
 
-interface Tx {
-  id: string
-  type: 'income' | 'expense'
-  amount: number
-  category: string
-  date: string // yyyy-mm-dd
-  note: string
-}
+interface Tx extends RemoteTx {}
 
 const fmt = (n: number) => `${n.toLocaleString('ru-RU')} ₽`
 
-export default function FinancePage() {
-  const [txs, setTxs] = useLocalState<Tx[]>('bfa-finance-v1', [])
-  const [anchor, setAnchor] = useState(() => new Date())
+/** Пошаговая инструкция для iPhone (команда «Быстрый расход»). */
+function IphoneGuide({ cfg, onClose }: { cfg: SyncConfig; onClose: () => void }) {
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-xl max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Добавление расходов с iPhone</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4 py-2 text-sm leading-relaxed">
+          <p className="text-muted-foreground">
+            Создайте на iPhone команду с иконкой на домашнем экране: она спросит сумму и категорию
+            и мгновенно отправит операцию в личный кабинет.
+          </p>
 
+          <div className="rounded-lg border border-border bg-background/40 p-3 space-y-1.5 text-xs">
+            <div><span className="text-muted-foreground">Ключ синхронизации:</span> <code className="text-primary break-all">{cfg.syncKey}</code></div>
+            <div><span className="text-muted-foreground">Токен:</span> <code className="text-primary break-all">{cfg.pat.slice(0, 12)}…</code> (полный токен — в поле ввода при подключении)</div>
+          </div>
+
+          <ol className="list-decimal list-inside space-y-2">
+            <li>На iPhone откройте <b>«Команды»</b> → <b>«+»</b> → назовите команду, например <b>«Расход»</b>.</li>
+            <li>Добавьте действие <b>«Запросить ввод»</b> → тип <b>«Число»</b>, подсказка «Сумма, ₽».</li>
+            <li>Добавьте <b>«Выбрать из меню»</b> с вариантами: Еда, Транспорт, Развлечения, Прочее.</li>
+            <li>Добавьте действие <b>«Текст»</b> и вставьте шаблон (магические переменные подставятся из меню «Вставить переменную»):
+              <pre className="mt-1.5 rounded bg-muted/60 p-2 text-[11px] overflow-x-auto whitespace-pre-wrap">{`{"id":"{дата yyyyMMdd-HHmmss}","type":"expense","amount":{запрос ввода},"category":"{выбранный пункт меню}","date":"{дата yyyy-MM-dd}","note":"с iPhone"}`}</pre>
+              Вставляйте переменные с форматом даты: у даты в меню переменной выберите «Формат даты» → пользовательский <code>yyyy-MM-dd</code> / <code>yyyyMMdd-HHmmss</code>.
+            </li>
+            <li>Добавьте <b>«Base64-кодировать»</b> (вход — текст из п. 4, кодирование).</li>
+            <li>Добавьте <b>«Получить содержимое URL»</b>:
+              <ul className="list-disc list-inside ml-2 space-y-1 mt-1">
+                <li>Метод: <b>PUT</b></li>
+                <li>URL: <code className="text-xs break-all">https://api.github.com/repos/bytefaceai/bfa-sync/contents/data/{cfg.syncKey}/{'{дата yyyyMMdd-HHmmss}'}.json</code> (переменную даты вставьте в конец URL)</li>
+                <li>Заголовки: <code>Authorization: Bearer {cfg.pat.slice(0, 12)}…</code> (полный токен) и <code>Accept: application/vnd.github+json</code></li>
+                <li>Тело запроса (JSON): <code className="text-xs break-all">{`{"message":"tx","content":"{Base64 из п.5}"}`}</code></li>
+              </ul>
+            </li>
+            <li>Добавьте действие <b>«Показать уведомление»</b>: «Расход добавлен ✅».</li>
+            <li>В настройках команды → <b>«На экране Домой»</b> — появится иконка на рабочем столе.</li>
+          </ol>
+
+          <p className="text-xs text-muted-foreground">
+            Для дохода продублируйте команду и замените <code>"type":"expense"</code> на <code>"type":"income"</code> и пункты меню на доходные категории.
+            Операция появится в кабинете в течение секунды после следующей загрузки страницы «Финансы».
+          </p>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export default function FinancePage() {
+  const [localTxs, setLocalTxs] = useLocalState<Tx[]>('bfa-finance-v1', [])
+  const [syncCfg, setSyncCfg] = useState<SyncConfig | null>(() => getSyncConfig())
+  const [remoteTxs, setRemoteTxs] = useState<Tx[] | null>(null)
+  const [syncError, setSyncError] = useState<string | null>(null)
+  const [syncing, setSyncing] = useState(false)
+  const [guideOpen, setGuideOpen] = useState(false)
+
+  // Подключение
+  const [patDraft, setPatDraft] = useState('')
+  const [connecting, setConnecting] = useState(false)
+
+  const [anchor, setAnchor] = useState(() => new Date())
   const [type, setType] = useState<'income' | 'expense'>('expense')
   const [amount, setAmount] = useState('')
   const [category, setCategory] = useState(CATEGORIES.expense[0])
-  const [date, setDate] = useState(() => dayISO(new Date()))
+  const [date, setDate] = useState(() => {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  })
   const [note, setNote] = useState('')
 
+  const txs = syncCfg ? remoteTxs : localTxs
   const today = new Date()
   const monthKey = `${anchor.getFullYear()}-${String(anchor.getMonth() + 1).padStart(2, '0')}`
   const monthTx = useMemo(
-    () => txs.filter((t) => t.date.startsWith(monthKey)).sort((a, b) => b.date.localeCompare(a.date)),
+    () => (txs ?? []).filter((t) => t.date.startsWith(monthKey)).sort((a, b) => b.date.localeCompare(a.date)),
     [txs, monthKey],
   )
 
@@ -53,13 +116,12 @@ export default function FinancePage() {
   const expense = monthTx.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
   const balance = income - expense
 
-  // график за 6 месяцев: доходы/расходы по месяцам
   const chart = useMemo(() => {
     const out: { label: string; income: number; expense: number }[] = []
     for (let i = 5; i >= 0; i--) {
       const d = addMonths(anchor, -i)
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-      const list = txs.filter((t) => t.date.startsWith(key))
+      const list = (txs ?? []).filter((t) => t.date.startsWith(key))
       out.push({
         label: MONTHS_GEN[d.getMonth()],
         income: list.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0),
@@ -69,27 +131,154 @@ export default function FinancePage() {
     return out
   }, [txs, anchor])
 
+  const reloadRemote = async (cfg: SyncConfig) => {
+    setSyncing(true)
+    setSyncError(null)
+    try {
+      setRemoteTxs(await listRemoteTransactions(cfg))
+    } catch (e) {
+      setSyncError(String(e).slice(0, 120))
+    } finally {
+      setSyncing(false)
+    }
+  }
+
+  useEffect(() => {
+    if (syncCfg) reloadRemote(syncCfg)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncCfg?.syncKey])
+
+  const connect = async () => {
+    const pat = patDraft.trim()
+    if (!pat) return
+    setConnecting(true)
+    try {
+      const login = await checkPat(pat)
+      if (!login) {
+        setSyncError('Токен не подошёл — проверьте, что вставлен полный токен')
+        return
+      }
+      const existing = getSyncConfig()
+      const cfg: SyncConfig = { pat, syncKey: existing?.syncKey ?? newSyncKey() }
+      setSyncConfig(cfg)
+      setSyncCfg(cfg)
+      setPatDraft('')
+    } finally {
+      setConnecting(false)
+    }
+  }
+
+  const disconnect = () => {
+    setSyncConfig(null)
+    setSyncCfg(null)
+    setRemoteTxs(null)
+  }
+
   const switchType = (t: 'income' | 'expense') => {
     setType(t)
     setCategory(CATEGORIES[t][0])
   }
 
-  const add = () => {
+  const add = async () => {
     const value = Math.round(Number(amount) * 100) / 100
     if (!value || value <= 0 || !date) return
-    setTxs((prev) => [...prev, { id: genId('tx'), type, amount: value, category, date, note: note.trim() }])
+    const tx: Tx = { id: genId('tx'), type, amount: value, category, date, note: note.trim() }
+    if (syncCfg) {
+      try {
+        await pushRemoteTransaction(syncCfg, tx)
+        setRemoteTxs((prev) => [...(prev ?? []), tx])
+      } catch (e) {
+        setSyncError(`Не сохранилось на сервер: ${String(e).slice(0, 80)}`)
+        return
+      }
+    } else {
+      setLocalTxs((prev) => [...prev, tx])
+    }
     setAmount('')
     setNote('')
   }
 
-  const remove = (id: string) => setTxs((prev) => prev.filter((t) => t.id !== id))
+  const remove = async (tx: Tx) => {
+    if (syncCfg) {
+      try {
+        await deleteRemoteTransaction(syncCfg, tx.id)
+        setRemoteTxs((prev) => (prev ?? []).filter((t) => t.id !== tx.id))
+      } catch (e) {
+        setSyncError(`Не удалилось на сервере: ${String(e).slice(0, 80)}`)
+      }
+    } else {
+      setLocalTxs((prev) => prev.filter((t) => t.id !== tx.id))
+    }
+  }
 
   return (
     <CabinetLayout>
       <PageHeader
         title="Финансы"
         description="Учёт доходов и расходов по месяцам: суммы, категории и баланс"
+        action={
+          syncCfg ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+              <Cloud className="w-3.5 h-3.5" /> Синхронизация включена
+            </span>
+          ) : undefined
+        }
       />
+
+      {/* Блок синхронизации */}
+      {syncCfg ? (
+        <div className="bf-card p-4 mb-5 flex items-center gap-3 flex-wrap">
+          <Smartphone className="w-5 h-5 text-primary shrink-0" />
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-medium">Данные синхронизируются с телефоном</div>
+            <div className="text-xs text-muted-foreground">
+              Добавляйте операции с iPhone — они появятся здесь автоматически.
+              {syncing && ' Загрузка…'}
+            </div>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => reloadRemote(syncCfg)} disabled={syncing}>
+            <RefreshCw className={cn('w-3.5 h-3.5', syncing && 'animate-spin')} /> Обновить
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => setGuideOpen(true)}>
+            <Smartphone className="w-3.5 h-3.5" /> Инструкция для iPhone
+          </Button>
+          <Button variant="ghost" size="sm" onClick={disconnect} className="text-muted-foreground">
+            <X className="w-3.5 h-3.5" /> Отключить
+          </Button>
+        </div>
+      ) : (
+        <div className="bf-card p-4 mb-5">
+          <div className="flex items-start gap-3 flex-wrap">
+            <CloudOff className="w-5 h-5 text-muted-foreground shrink-0 mt-0.5" />
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-medium">Синхронизация с iPhone выключена</div>
+              <div className="text-xs text-muted-foreground mt-0.5 mb-3">
+                Подключите GitHub-токен — операции будут храниться на сервере и появляться в кабинете
+                при добавлении с телефона.
+              </div>
+              <div className="flex gap-2 flex-wrap">
+                <Input
+                  value={patDraft}
+                  onChange={(e) => setPatDraft(e.target.value)}
+                  placeholder="GitHub Personal Access Token"
+                  type="password"
+                  className="w-72"
+                  aria-label="GitHub токен"
+                />
+                <Button onClick={connect} disabled={connecting || !patDraft.trim()}>
+                  <Cloud className="w-4 h-4" /> {connecting ? 'Проверка…' : 'Подключить'}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {syncError && (
+        <div className="mb-5 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">
+          {syncError}
+        </div>
+      )}
 
       {/* Переключение месяца */}
       <div className="flex items-center gap-2 mb-5">
@@ -142,7 +331,9 @@ export default function FinancePage() {
         {/* Список операций */}
         <div className="bf-card p-5">
           <h2 className="font-bold tracking-tight mb-3">Операции за месяц</h2>
-          {monthTx.length === 0 ? (
+          {txs === null ? (
+            <div className="text-sm text-muted-foreground py-6 text-center">Загрузка операций…</div>
+          ) : monthTx.length === 0 ? (
             <div className="text-sm text-muted-foreground py-6 text-center">
               Операций нет — добавьте первую доход или расход справа.
             </div>
@@ -165,7 +356,7 @@ export default function FinancePage() {
                   <span className={cn('text-sm font-semibold tabular-nums shrink-0', t.type === 'income' ? 'text-cyan-300' : 'text-pink-400')}>
                     {t.type === 'income' ? '+' : '−'}{fmt(t.amount)}
                   </span>
-                  <button type="button" aria-label="Удалить операцию" onClick={() => remove(t.id)} className="text-muted-foreground hover:text-destructive transition-colors cursor-pointer p-1 shrink-0">
+                  <button type="button" aria-label="Удалить операцию" onClick={() => remove(t)} className="text-muted-foreground hover:text-destructive transition-colors cursor-pointer p-1 shrink-0">
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -252,10 +443,14 @@ export default function FinancePage() {
             <Plus className="w-4 h-4" /> Добавить {type === 'income' ? 'доход' : 'расход'}
           </Button>
           <p className="text-[11px] text-muted-foreground leading-relaxed">
-            Данные хранятся локально в этом браузере и не покидают устройство.
+            {syncCfg
+              ? 'Операции сохраняются на сервере и доступны на всех устройствах.'
+              : 'Без синхронизации данные хранятся локально в этом браузере.'}
           </p>
         </div>
       </div>
+
+      {guideOpen && syncCfg && <IphoneGuide cfg={syncCfg} onClose={() => setGuideOpen(false)} />}
     </CabinetLayout>
   )
 }
