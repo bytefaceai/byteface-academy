@@ -55,7 +55,8 @@ export default function AdminUsersPage() {
         case 'subscription': {
           const actA = isSubActive(a.id)
           const actB = isSubActive(b.id)
-          cmp = actA === actB ? (state.subscriptions[a.id]?.endsAt ?? '').localeCompare(state.subscriptions[b.id]?.endsAt ?? '') : actA ? -1 : 1
+          // desc: сначала с активной подпиской, у них — кто дольше оплачен
+          cmp = actA === actB ? (state.subscriptions[a.id]?.endsAt ?? '').localeCompare(state.subscriptions[b.id]?.endsAt ?? '') : actA ? 1 : -1
           break
         }
         case 'spent':
