@@ -120,14 +120,14 @@ export function CabinetLayout({ children }: { children: ReactNode }) {
 
       {/* Mobile top bar */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="lg:hidden sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-background/95 backdrop-blur px-4 h-14">
+        <header className="lg:hidden sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-background px-4 h-14">
           <Sheet>
             <SheetTrigger asChild>
               <Button variant="outline" size="icon" className="h-10 w-10" aria-label="Меню">
                 <Menu className="w-5 h-5" />
               </Button>
             </SheetTrigger>
-            <SheetContent side="left" className="w-72 p-4 bg-sidebar-background border-sidebar-border">
+            <SheetContent side="left" className="w-72 p-4 !bg-sidebar-background border-sidebar-border">
               <SheetTitle className="sr-only">Навигация</SheetTitle>
               <div className="pb-6 pt-1">
                 <Logo />
