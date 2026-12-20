@@ -53,18 +53,31 @@ export async function verifyTelegramLogin(tg: Record<string, unknown>): Promise<
 }
 
 /** Персональный ключ синхронизации (выдаётся один раз, живёт вечно). */
+let lastSyncKeyError = ''
+export function getLastSyncKeyError(): string {
+  return lastSyncKeyError
+}
 export async function requestWorkerSyncKey(): Promise<string | null> {
+  lastSyncKeyError = ''
   const tg = getTgPayload()
   const initData: string | undefined = (window as any).Telegram?.WebApp?.initData || undefined
   // Достаточно либо подписанного payload Login Widget, либо initData Mini App
   // (открыто внутри Telegram) — последний свежий при каждом открытии из бота.
-  if (!tg && !initData) return null
+  if (!tg && !initData) {
+    lastSyncKeyError = 'no-auth-data'
+    return null
+  }
   try {
     const res = await call('/api/key', { method: 'POST', body: JSON.stringify({ ...(tg ? { tg } : {}), ...(initData ? { initData } : {}) }) })
-    if (!res.ok) return null
+    if (!res.ok) {
+      lastSyncKeyError = `HTTP ${res.status}`
+      return null
+    }
     const data = (await res.json()) as { key?: string }
+    if (!data.key) lastSyncKeyError = 'empty-response'
     return data.key ?? null
-  } catch {
+  } catch (e) {
+    lastSyncKeyError = `network: ${(e as Error).message || 'failed'}`
     return null
   }
 }

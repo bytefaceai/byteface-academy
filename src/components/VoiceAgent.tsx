@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Mic, Square, Check, X, Loader2, Sparkles, CalendarDays, Target, Wallet, Flag } from 'lucide-react'
-import { aiParse, getWorkerSyncKey, pushWorkerTransaction, requestWorkerSyncKey, setWorkerSyncKey, type AiAction } from '@/lib/api'
+import { aiParse, getLastSyncKeyError, getWorkerSyncKey, pushWorkerTransaction, requestWorkerSyncKey, setWorkerSyncKey, type AiAction } from '@/lib/api'
 import { genId } from '@/store/AppStore'
 
 /**
@@ -170,9 +170,10 @@ export function VoiceAgent() {
       }
       if (!key) {
         const inMiniApp = Boolean((window as any).Telegram?.WebApp?.initData)
+        const detail = getLastSyncKeyError()
         throw new Error(
           inMiniApp
-            ? 'Сервер синхронизации не отвечает — проверьте интернет и повторите.'
+            ? `Сервер синхронизации недоступен (${detail || 'нет ответа'}). Проверьте интернет и повторите.`
             : 'Ключ синхронизации выдаётся при входе через бота: откройте @Bytefacegg_bot → «🎓 Открыть академию» — агент заработает сразу.',
         )
       }
@@ -354,7 +355,7 @@ export function VoiceAgent() {
             </span>
             <div className="flex-1 min-w-0">
               <div className="text-sm font-semibold">Голосовой агент</div>
-              <div className="text-[11px] text-muted-foreground truncate">Надиктуйте — сам разложу по разделам · v4</div>
+              <div className="text-[11px] text-muted-foreground truncate">Надиктуйте — сам разложу по разделам · v5</div>
             </div>
             <button type="button" onClick={close} className="text-muted-foreground hover:text-foreground cursor-pointer p-1" aria-label="Закрыть">
               <X className="w-4 h-4" />
