@@ -10,7 +10,7 @@ const LITE_FEATURES = ['Все 10 направлений сразу после �
 
 /** Имя бота: если задано — вход ведёт через бота (Telegram Mini App, без номера телефона). */
 const TG_BOT_NAME: string = import.meta.env.VITE_TELEGRAM_BOT_NAME || ''
-const BUILD = '2026-12-20.5'
+const BUILD = '2026-12-20.6'
 
 type TgDiag =
   | { state: 'pending' }
@@ -34,11 +34,10 @@ export default function LoginPage() {
       const w = window as unknown as {
         Telegram?: { WebApp?: { initDataUnsafe?: { user?: { id: number; first_name?: string; last_name?: string; username?: string; photo_url?: string } } } }
       }
-      const webapp = w.Telegram?.WebApp
-      if (webapp) {
+      const u = w.Telegram?.WebApp?.initDataUnsafe?.user
+      if (u) {
         clearInterval(t)
-        const u = webapp.initDataUnsafe?.user
-        setDiag({ state: 'bridge', userId: u?.id, name: u ? [u.first_name, u.last_name].filter(Boolean).join(' ') : undefined })
+        setDiag({ state: 'bridge', userId: u.id, name: [u.first_name, u.last_name].filter(Boolean).join(' ') })
       } else if (++tries > 30) {
         clearInterval(t)
         setDiag((v) => (v.state === 'pending' ? { state: 'no' } : v))
