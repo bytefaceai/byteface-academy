@@ -86,7 +86,7 @@ export function PayDialog({ userId, payUrl, trigger }: { userId: string; payUrl?
               <p className="text-xs text-muted-foreground flex gap-2">
                 <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 {payUrl
-                  ? 'Оплата проходит на защищённой странице Tribute в Telegram (карты, СБП, Stars). Доступ активируется автоматически сразу после подтверждения платежа.'
+                  ? 'Оплата картой или СБП напрямую в рублях на странице Tribute. Tribute добавляет сервисный сбор (~12%) поверх цены — доступ активируется автоматически сразу после оплаты.'
                   : 'Демо-режим: оплата симулируется без списания средств. Реальные платежи появятся здесь после подключения Tribute.'}
               </p>
               {payUrl ? (
