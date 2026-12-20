@@ -10,7 +10,6 @@ const LITE_FEATURES = ['Все 10 направлений сразу после �
 
 /** Имя бота: если задано — вход ведёт через бота (Telegram Mini App, без номера телефона). */
 const TG_BOT_NAME: string = import.meta.env.VITE_TELEGRAM_BOT_NAME || ''
-const BUILD = '2026-12-20.6'
 
 type TgDiag =
   | { state: 'pending' }
@@ -166,28 +165,6 @@ export default function LoginPage() {
                 Откроется бот @Bytefacegg_bot — нажмите в нём «🎓 Открыть академию».
                 Вход произойдёт автоматически: без номера телефона и пароля,
                 имя и фото подтянутся из вашего профиля.
-              </p>
-              <p className="text-[11px] text-center leading-relaxed" data-testid="tg-diagnostic">
-                {diag.state === 'bridge' && diag.userId && (
-                  <span className="text-emerald-400">
-                    ✅ Telegram подключён, профиль получен: {diag.name || 'без имени'} (id {diag.userId})
-                    {!currentUser && ' — выполняю вход…'}
-                  </span>
-                )}
-                {diag.state === 'bridge' && !diag.userId && (
-                  <span className="text-amber-400">
-                    ⚠️ Telegram подключён, но профиль не передан (нет id). Откройте академию именно кнопкой бота,
-                    а не ссылкой; если не поможет — обновите Telegram.
-                  </span>
-                )}
-                {diag.state === 'error' && <span className="text-red-400">❌ Ошибка входа: {diag.message}</span>}
-                {diag.state === 'no' && (
-                  <span className="text-amber-400">
-                    ⚠️ Сайт открылся вне Telegram (в обычном браузере), поэтому автовхода нет.
-                    Обновите Telegram; на Windows установите WebView2 Runtime.
-                  </span>
-                )}
-                {diag.state === 'pending' && <span className="text-muted-foreground">Проверяем подключение Telegram… (сборка {BUILD})</span>}
               </p>
               {diag.state === 'no' && (
                 <div className="space-y-2.5 pt-3 border-t border-border">
