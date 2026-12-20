@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Mic, Square, Check, X, Loader2, Sparkles, CalendarDays, Target, Wallet, Flag, Pencil } from 'lucide-react'
 import { aiParse, getLastSyncKeyError, getWorkerSyncKey, pushWorkerTransaction, requestWorkerSyncKey, setWorkerSyncKey, type AiAction } from '@/lib/api'
+import { loadVoskModel, startVoskSession, type VoskSession } from '@/lib/vosk-stt'
 import { genId } from '@/store/AppStore'
 
 /**
@@ -54,7 +55,13 @@ export function VoiceAgent() {
   const [result, setResult] = useState<AiAction | null>(null)
   const [actions, setActions] = useState<ActionState | null>(null)
   const [doneText, setDoneText] = useState('')
+  const [sttMode, setSttMode] = useState<'browser' | 'vosk'>(() => {
+    try { return localStorage.getItem('bfa-stt-mode-v1') === 'vosk' ? 'vosk' : 'browser' } catch { return 'browser' }
+  })
+  const [voskLoad, setVoskLoad] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const recRef = useRef<{ stop: () => void } | null>(null)
+  const voskRef = useRef<VoskSession | null>(null)
+  const voskTextRef = useRef('')
   const lastEndRef = useRef(0)
   const stoppingRef = useRef(false)
   const discardRef = useRef(false)
@@ -67,11 +74,72 @@ export function VoiceAgent() {
 
   const stopRecording = () => {
     stoppingRef.current = true
+    if (voskRef.current) {
+      const session = voskRef.current
+      voskRef.current = null
+      void session.stop().then((text) => {
+        lastEndRef.current = Date.now()
+        setLiveText('')
+        if (discardRef.current) {
+          discardRef.current = false
+          setPhase('idle')
+          return
+        }
+        stoppingRef.current = false
+        if (text.trim()) void send(text.trim())
+        else setPhase((p) => (p === 'listening' ? 'idle' : p))
+      })
+      return
+    }
     try { recRef.current?.stop() } catch { /* уже остановлен */ }
     recRef.current = null
   }
 
+  const startVoskRecording = async () => {
+    setError('')
+    setLiveText('')
+    setTranscript('')
+    setPhase('listening')
+    setVoskLoad('loading')
+    try {
+      await loadVoskModel()
+      setVoskLoad('ready')
+    } catch {
+      setVoskLoad('error')
+      setPhase('idle')
+      setError('Офлайн-модель не загрузилась (нужно ~45 МБ трафика один раз). Проверьте интернет — или переключитесь на стандартное распознавание.')
+      return
+    }
+    try {
+      const session = await startVoskSession((partial) => {
+        voskTextRef.current = partial
+        setLiveText(partial)
+      })
+      voskRef.current = session
+    } catch {
+      voskRef.current = null
+      setPhase('idle')
+      setError('Нет доступа к микрофону. Разрешите запись в настройках браузера или напишите текстом.')
+    }
+  }
+
+  const switchMode = (mode: 'browser' | 'vosk') => {
+    setSttMode(mode)
+    try { localStorage.setItem('bfa-stt-mode-v1', mode) } catch { /* ignore */ }
+    // предзагружаем модель сразу, чтобы на записи не ждать
+    if (mode === 'vosk' && voskLoad === 'idle') {
+      setVoskLoad('loading')
+      loadVoskModel()
+        .then(() => setVoskLoad('ready'))
+        .catch(() => setVoskLoad('error'))
+    }
+  }
+
   const startRecording = () => {
+    if (sttMode === 'vosk') {
+      void startVoskRecording()
+      return
+    }
     setError('')
     setLiveText('')
     setTranscript('')
@@ -391,7 +459,7 @@ export function VoiceAgent() {
             </span>
             <div className="flex-1 min-w-0">
               <div className="text-sm font-semibold">Голосовой агент</div>
-              <div className="text-[11px] text-muted-foreground truncate">Надиктуйте — сам разложу по разделам · v7</div>
+              <div className="text-[11px] text-muted-foreground truncate">Надиктуйте — сам разложу по разделам · v8</div>
             </div>
             <button type="button" onClick={close} className="text-muted-foreground hover:text-foreground cursor-pointer p-1" aria-label="Закрыть">
               <X className="w-4 h-4" />
@@ -421,6 +489,36 @@ export function VoiceAgent() {
                   <div className="rounded-xl border border-border bg-background/60 p-3 text-sm leading-relaxed">
                     {transcript && <span>{transcript} </span>}
                     {liveText && <span className="text-muted-foreground">{liveText}</span>}
+                  </div>
+                )}
+                {/* Выбор движка распознавания */}
+                <div className="flex items-center gap-2 rounded-xl border border-border bg-background/40 px-3 py-2">
+                  <span className="text-[11px] text-muted-foreground shrink-0">Распознавание:</span>
+                  <div className="flex flex-1 gap-1">
+                    {([
+                      ['browser', 'Быстрое'],
+                      ['vosk', 'Точное офлайн'],
+                    ] as const).map(([m, label]) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => switchMode(m)}
+                        className={`flex-1 rounded-lg px-2 py-1 text-[11px] font-semibold cursor-pointer transition-colors ${
+                          sttMode === m
+                            ? 'bg-violet-600/25 text-violet-300 border border-violet-500/40'
+                            : 'text-muted-foreground border border-transparent hover:bg-background/60'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {sttMode === 'vosk' && voskLoad === 'loading' && <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-400 shrink-0" />}
+                  {sttMode === 'vosk' && voskLoad === 'ready' && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                </div>
+                {sttMode === 'vosk' && (
+                  <div className="text-[11px] text-muted-foreground leading-relaxed">
+                    Модель Vosk работает прямо в браузере: первая загрузка ~45 МБ (один раз, потом офлайн), речь не уходит на сторонние серверы.
                   </div>
                 )}
                 <div className="flex items-center gap-2">
