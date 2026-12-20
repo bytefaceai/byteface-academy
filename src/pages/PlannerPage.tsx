@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, Plus, Trash2 } from 'lucide-react'
+import { AlarmClock, CalendarDays, ChevronLeft, ChevronRight, Clock, Plus, Trash2 } from 'lucide-react'
 import { CabinetLayout, PageHeader } from '@/components/CabinetLayout'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useLocalState } from '@/hooks/use-local-state'
 import {
-  addMonths, dayISO, formatDayLong, monthGrid, MONTHS_NOM, sameDay, weekdayShort, WEEKDAYS_SHORT,
+  addDays, addMonths, dayISO, formatDayLong, monthGrid, MONTHS_NOM, sameDay, startOfWeek, weekdayShort, WEEKDAYS_SHORT,
 } from '@/lib/dates'
 import { genId } from '@/store/AppStore'
 import { cn } from '@/lib/utils'
@@ -17,6 +17,8 @@ const EVENT_COLORS = [
   { name: 'Розовый', value: '#f472b6' },
   { name: 'Зелёный', value: '#34d399' },
   { name: 'Янтарный', value: '#fbbf24' },
+  { name: 'Красный', value: '#f87171' },
+  { name: 'Голубой', value: '#60a5fa' },
 ]
 
 interface PlannedEvent {
@@ -33,10 +35,161 @@ function timeLabel(e: PlannedEvent) {
   return e.end ? `${e.start}–${e.end}` : e.start
 }
 
+function toMin(t: string | null): number | null {
+  if (!t) return null
+  const [h, m] = t.split(':').map(Number)
+  return h * 60 + (m || 0)
+}
+
+/** Вид: месяц или неделя (лайнейка времени). */
+type View = 'month' | 'week'
+
+const DAY_START = 6 * 60 // 06:00
+const DAY_END = 24 * 60 // 24:00
+const HOUR_PX = 52
+const TIMELINE_H = ((DAY_END - DAY_START) / 60) * HOUR_PX
+
+/** Линейка одного дня с событиями-блоками (стиль Apple Calendar). */
+function DayTimeline({
+  date,
+  events,
+  compact,
+  onPick,
+}: {
+  date: Date
+  events: PlannedEvent[]
+  compact?: boolean
+  onPick?: (iso: string, start: string) => void
+}) {
+  const now = new Date()
+  const isToday = sameDay(date, now)
+  const nowMin = now.getHours() * 60 + now.getMinutes()
+  const showNow = isToday && nowMin >= DAY_START && nowMin <= DAY_END
+
+  const allDay = events.filter((e) => !e.start)
+  const timed = events
+    .filter((e) => e.start)
+    .map((e) => ({ e, s: Math.max(toMin(e.start)!, DAY_START), en: Math.min(toMin(e.end) ?? toMin(e.start)! + 60, DAY_END) }))
+    .sort((a, b) => a.s - b.s)
+
+  // раскладка пересекающихся: простая разбивка на колонки
+  const placed: Array<{ e: PlannedEvent; s: number; en: number; col: number; cols: number }> = []
+  let cluster: typeof timed = []
+  let clusterEnd = -1
+  const flush = () => {
+    if (!cluster.length) return
+    // количество пересечений для каждого
+    cluster.forEach((c, i) => {
+      let col = 0
+      const used = new Set<number>()
+      cluster.forEach((o) => {
+        if (o !== c && o.s < c.en && c.s < o.en) {
+          const oc = placed.find((p) => p.e === o.e)?.col
+          if (oc !== undefined) used.add(oc)
+        }
+      })
+      while (used.has(col)) col++
+      placed.push({ ...c, col, cols: 1 })
+    })
+    const n = Math.max(...cluster.map((c) => placed.find((p) => p.e === c.e)!.col)) + 1
+    cluster.forEach((c) => {
+      const p = placed.find((p2) => p2.e === c.e)!
+      p.cols = n
+    })
+    cluster = []
+  }
+  for (const t of timed) {
+    if (cluster.length && t.s >= clusterEnd) flush()
+    cluster.push(t)
+    clusterEnd = Math.max(clusterEnd, t.en)
+  }
+  flush()
+
+  const hours = Array.from({ length: (DAY_END - DAY_START) / 60 }, (_, i) => DAY_START / 60 + i)
+
+  return (
+    <div className={cn('flex flex-col h-full', compact && 'min-w-[110px]')}>
+      {/* События на весь день */}
+      {allDay.length > 0 && (
+        <div className="space-y-0.5 pb-1">
+          {allDay.map((e) => (
+            <div key={e.id} className="truncate rounded px-1 py-px text-[10px] font-medium" style={{ background: `${e.color}33`, color: e.color, borderLeft: `2px solid ${e.color}` }} title={`${e.title} · весь день`}>
+              {e.title}
+            </div>
+          ))}
+        </div>
+      )}
+      {/* Линейка часов */}
+      <div className="relative flex-1" style={{ minHeight: compact ? TIMELINE_H : undefined }}>
+        {hours.map((h) => (
+          <div key={h} className="absolute left-0 right-0 border-t border-border/40" style={{ top: (h - DAY_START / 60) * HOUR_PX }}>
+            {!compact && h % 2 === 0 && (
+              <span className="absolute -top-2 -left-1 -translate-x-full pr-2 text-[10px] tabular-nums text-muted-foreground">
+                {String(h).padStart(2, '0')}:00
+              </span>
+            )}
+          </div>
+        ))}
+        {/* Клик по пустому месту — быстрое создание */}
+        {onPick && (
+          <button
+            type="button"
+            aria-label={`Добавить событие ${dayISO(date)}`}
+            className="absolute inset-0 w-full cursor-cell"
+            style={{ height: TIMELINE_H }}
+            onClick={(ev) => {
+              const rect = (ev.currentTarget as HTMLButtonElement).getBoundingClientRect()
+              const y = ev.clientY - rect.top
+              const min = Math.round((DAY_START + (y / HOUR_PX) * 60) / 30) * 30
+              const clamped = Math.min(Math.max(min, DAY_START), DAY_END - 30)
+              const hh = String(Math.floor(clamped / 60)).padStart(2, '0')
+              const mm = String(clamped % 60).padStart(2, '0')
+              onPick(dayISO(date), `${hh}:${mm}`)
+            }}
+          />
+        )}
+        {/* Блоки событий */}
+        {placed.map(({ e, s, en, col, cols }) => {
+          const top = ((s - DAY_START) / 60) * HOUR_PX
+          const hPx = Math.max(((en - s) / 60) * HOUR_PX, 20)
+          return (
+            <div
+              key={e.id}
+              title={`${e.title} · ${timeLabel(e)}`}
+              className="absolute rounded-md px-1.5 py-0.5 overflow-hidden border-l-[3px] text-[#0b0614] bg-opacity-95"
+              style={{
+                top,
+                height: hPx,
+                left: `calc(${(col / cols) * 100}% + 2px)`,
+                width: `calc(${100 / cols}% - 4px)`,
+                background: e.color,
+                borderColor: e.color,
+                boxShadow: `0 2px 10px ${e.color}44`,
+                zIndex: 2,
+              }}
+            >
+              <div className={cn('font-semibold leading-tight truncate', hPx < 34 ? 'text-[10px]' : 'text-[11px]')}>{e.title}</div>
+              {hPx >= 42 && <div className="text-[10px] leading-tight opacity-80 tabular-nums">{timeLabel(e)}</div>}
+            </div>
+          )
+        })}
+        {/* Линия «сейчас» */}
+        {showNow && (
+          <div className="absolute left-0 right-0 z-10 pointer-events-none" style={{ top: ((nowMin - DAY_START) / 60) * HOUR_PX }}>
+            <div className="h-[2px] bg-red-400 shadow-[0_0_8px_#f87171]" />
+            <div className="w-2 h-2 rounded-full bg-red-400 -mt-[5px] -ml-1 shadow-[0_0_8px_#f87171]" />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export default function PlannerPage() {
   const [events, setEvents] = useLocalState<PlannedEvent[]>('bfa-events-v1', [])
   const [anchor, setAnchor] = useState(() => new Date())
   const [selected, setSelected] = useState(() => new Date())
+  const [view, setView] = useState<View>('month')
 
   const [title, setTitle] = useState('')
   const [start, setStart] = useState('')
@@ -46,183 +199,384 @@ export default function PlannerPage() {
   const today = new Date()
   const grid = useMemo(() => monthGrid(anchor), [anchor])
   const selectedISO = dayISO(selected)
+  const weekStart = startOfWeek(selected)
 
   const eventsOfDay = (iso: string) =>
     events.filter((e) => e.date === iso).sort((a, b) => (a.start ?? '99').localeCompare(b.start ?? '99'))
 
-  const addEvent = () => {
+  const addEvent = (dateISO?: string, startAt?: string) => {
     const trimmed = title.trim()
     if (!trimmed) return
     setEvents((prev) => [
       ...prev,
-      { id: genId('evt'), title: trimmed, date: selectedISO, start: start || null, end: start ? end || null : null, color },
+      { id: genId('evt'), title: trimmed, date: dateISO ?? selectedISO, start: startAt ? startAt : start || null, end: startAt ? end || null : start ? end || null : null, color },
     ])
     setTitle('')
-    setStart('')
-    setEnd('')
+    if (!startAt) {
+      setStart('')
+      setEnd('')
+    }
+  }
+
+  const quickAdd = (iso: string, startAt: string) => {
+    setSelected(new Date(iso + 'T00:00:00'))
+    setStart(startAt)
+    setAnchor(new Date(iso + 'T00:00:00'))
+    setView('week')
+    document.getElementById('e-title')?.focus()
   }
 
   const removeEvent = (id: string) => setEvents((prev) => prev.filter((e) => e.id !== id))
 
   const selEvents = eventsOfDay(selectedISO)
+  const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
+
+  // ближайшие события (сегодня и дальше, до 4 шт)
+  const upcoming = useMemo(
+    () =>
+      events
+        .filter((e) => e.date >= dayISO(today))
+        .sort((a, b) => (a.date + (a.start ?? '99')).localeCompare(b.date + (b.start ?? '99')))
+        .slice(0, 4),
+    [events],
+  )
+
+  const navBack = () => {
+    if (view === 'month') setAnchor((a) => addMonths(a, -1))
+    else {
+      const next = addDays(weekStart, -7)
+      setSelected(next)
+      setAnchor(next)
+    }
+  }
+  const navFwd = () => {
+    if (view === 'month') setAnchor((a) => addMonths(a, 1))
+    else {
+      const next = addDays(weekStart, 7)
+      setSelected(next)
+      setAnchor(next)
+    }
+  }
+  const goToday = () => {
+    setAnchor(new Date())
+    setSelected(new Date())
+  }
+
+  const periodLabel =
+    view === 'month'
+      ? `${MONTHS_NOM[anchor.getMonth()]} ${anchor.getFullYear()}`
+      : (() => {
+          const end = addDays(weekStart, 6)
+          return `${weekStart.getDate()} ${['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][weekStart.getMonth()]} — ${end.getDate()} ${['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][end.getMonth()]} ${end.getFullYear()}`
+        })()
 
   return (
     <CabinetLayout>
       <PageHeader
         title="Персональный планер"
-        description="Календарь событий: выберите день и добавьте планы с временем или на весь день"
+        description="Календарь в стиле Apple Calendar: месяц и неделя с лентой времени. Клик по пустому месту в неделе создаёт событие в это время"
       />
 
-      {/* Переключение месяца */}
-      <div className="flex items-center gap-2 mb-5">
-        <Button variant="outline" size="icon" aria-label="Предыдущий месяц" onClick={() => setAnchor((a) => addMonths(a, -1))}>
+      {/* Панель управления */}
+      <div className="flex items-center gap-2 mb-5 flex-wrap">
+        <Button variant="outline" size="icon" aria-label="Назад" onClick={navBack}>
           <ChevronLeft className="w-4 h-4" />
         </Button>
-        <Button variant="outline" size="icon" aria-label="Следующий месяц" onClick={() => setAnchor((a) => addMonths(a, 1))}>
+        <Button variant="outline" size="icon" aria-label="Вперёд" onClick={navFwd}>
           <ChevronRight className="w-4 h-4" />
         </Button>
-        <div className="font-display font-bold text-lg ml-1 capitalize">{MONTHS_NOM[anchor.getMonth()]} {anchor.getFullYear()}</div>
-        {!sameDay(anchor, today) && (
-          <Button variant="outline" size="sm" className="ml-2" onClick={() => { setAnchor(new Date()); setSelected(new Date()) }}>
-            Сегодня
-          </Button>
-        )}
+        <div className="font-display font-bold text-lg ml-1 capitalize">{periodLabel}</div>
+        <Button variant="outline" size="sm" className="ml-1" onClick={goToday}>Сегодня</Button>
+
+        <div className="ml-auto flex rounded-lg border border-border overflow-hidden">
+          {([['month', 'Месяц'], ['week', 'Неделя']] as Array<[View, string]>).map(([v, label]) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setView(v)}
+              className={cn(
+                'px-3.5 py-1.5 text-sm font-medium transition-colors cursor-pointer',
+                view === v ? 'bg-primary/25 text-primary' : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className="grid lg:grid-cols-[1.6fr_1fr] gap-6 items-start">
-        {/* Сетка месяца */}
-        <div className="bf-card p-4">
-          <div className="grid grid-cols-7 mb-1">
-            {WEEKDAYS_SHORT.map((d) => (
-              <div key={d} className="text-center text-[10px] font-semibold uppercase tracking-wider text-muted-foreground py-2">
-                {d}
-              </div>
-            ))}
-          </div>
-          <div className="grid grid-cols-7">
-            {grid.map((d) => {
-              const iso = dayISO(d)
-              const inMonth = d.getMonth() === anchor.getMonth()
-              const isToday = sameDay(d, today)
-              const isSelected = sameDay(d, selected)
-              const dayEvents = eventsOfDay(iso)
-              return (
-                <button
-                  key={iso}
-                  type="button"
-                  onClick={() => setSelected(d)}
-                  className={cn(
-                    'min-h-[74px] sm:min-h-[88px] border border-border/50 p-1.5 text-left transition-colors cursor-pointer flex flex-col',
-                    inMonth ? 'hover:bg-accent/40' : 'opacity-35 hover:opacity-60',
-                    isSelected && 'bg-accent/50',
-                  )}
-                >
-                  <span
-                    className={cn(
-                      'w-7 h-7 flex items-center justify-center text-[13px] font-semibold rounded-full self-start',
-                      isToday && 'bg-gradient-to-br from-[hsl(262,95%,76%)] to-[hsl(290,85%,58%)] text-white shadow-[0_0_14px_-2px_hsl(272,90%,60%/0.7)]',
-                    )}
-                  >
-                    {d.getDate()}
-                  </span>
-                  <div className="mt-auto space-y-0.5 w-full">
-                    {dayEvents.slice(0, 2).map((e) => (
-                      <div
-                        key={e.id}
-                        className="truncate rounded px-1 py-px text-[10px] font-medium text-[#0b0614]"
-                        style={{ background: e.color }}
-                        title={e.title}
-                      >
-                        {e.title}
-                      </div>
-                    ))}
-                    {dayEvents.length > 2 && (
-                      <div className="text-[10px] text-muted-foreground pl-1">+{dayEvents.length - 2}</div>
-                    )}
-                  </div>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* Панель дня */}
-        <div className="space-y-5">
-          <div className="bf-card p-5">
-            <div className="flex items-center justify-between mb-1">
-              <div>
-                <div className="text-[10px] uppercase tracking-widest text-muted-foreground">{weekdayShort(selected)}</div>
-                <div className="font-display font-bold text-xl capitalize">{formatDayLong(selected)}</div>
-              </div>
-              <CalendarDays className="w-5 h-5 text-primary" />
-            </div>
-
-            <div className="mt-3 space-y-2">
-              {selEvents.length === 0 && (
-                <div className="text-sm text-muted-foreground py-2">Событий нет — добавьте план ниже.</div>
-              )}
-              {selEvents.map((e) => (
-                <div key={e.id} className="flex items-center gap-2.5 rounded-lg border border-border bg-background/40 px-3 py-2">
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: e.color, boxShadow: `0 0 8px ${e.color}66` }} />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium truncate">{e.title}</div>
-                    <div className="text-[11px] text-muted-foreground flex items-center gap-1">
-                      <Clock className="w-3 h-3" /> {timeLabel(e)}
-                    </div>
-                  </div>
-                  <button type="button" aria-label="Удалить событие" onClick={() => removeEvent(e.id)} className="text-muted-foreground hover:text-destructive transition-colors cursor-pointer p-1 shrink-0">
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+      {view === 'month' ? (
+        <div className="grid lg:grid-cols-[1.6fr_1fr] gap-6 items-start">
+          {/* Сетка месяца */}
+          <div className="bf-card p-4">
+            <div className="grid grid-cols-7 mb-1">
+              {WEEKDAYS_SHORT.map((d) => (
+                <div key={d} className="text-center text-[10px] font-semibold uppercase tracking-wider text-muted-foreground py-2">{d}</div>
               ))}
             </div>
+            <div className="grid grid-cols-7">
+              {grid.map((d) => {
+                const iso = dayISO(d)
+                const inMonth = d.getMonth() === anchor.getMonth()
+                const isToday = sameDay(d, today)
+                const isSelected = sameDay(d, selected)
+                const dayEvents = eventsOfDay(iso)
+                return (
+                  <button
+                    key={iso}
+                    type="button"
+                    onClick={() => { setSelected(d); setView('week') }}
+                    className={cn(
+                      'min-h-[74px] sm:min-h-[88px] border border-border/50 p-1.5 text-left transition-colors cursor-pointer flex flex-col',
+                      inMonth ? 'hover:bg-accent/40' : 'opacity-35 hover:opacity-60',
+                      isSelected && 'bg-accent/50',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'w-7 h-7 flex items-center justify-center text-[13px] font-semibold rounded-full self-start',
+                        isToday && 'bg-gradient-to-br from-[hsl(262,95%,76%)] to-[hsl(290,85%,58%)] text-white shadow-[0_0_14px_-2px_hsl(272,90%,60%/0.7)]',
+                      )}
+                    >
+                      {d.getDate()}
+                    </span>
+                    <div className="mt-auto space-y-0.5 w-full">
+                      {dayEvents.slice(0, 2).map((e) => (
+                        <div
+                          key={e.id}
+                          className="truncate rounded px-1 py-px text-[10px] font-medium text-[#0b0614]"
+                          style={{ background: e.color }}
+                          title={`${e.title} · ${timeLabel(e)}`}
+                        >
+                          {e.title}
+                        </div>
+                      ))}
+                      {dayEvents.length > 2 && (
+                        <div className="text-[10px] text-muted-foreground pl-1">+{dayEvents.length - 2}</div>
+                      )}
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
           </div>
 
-          {/* Форма добавления */}
-          <div className="bf-card p-5 space-y-3.5">
-            <div className="font-bold text-sm">Новое событие</div>
-            <div className="space-y-1.5">
-              <Label htmlFor="e-title">Название</Label>
-              <Input id="e-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Например: созвон с командой" />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="e-start">Начало</Label>
-                <Input id="e-start" type="time" value={start} onChange={(e) => setStart(e.target.value)} />
+          {/* Панель справа */}
+          <div className="space-y-5">
+            <UpcomingCard upcoming={upcoming} onGo={(iso) => { const d = new Date(iso + 'T00:00:00'); setSelected(d); setAnchor(d); setView('week') }} />
+            <DayPanel
+              selected={selected}
+              selEvents={selEvents}
+              removeEvent={removeEvent}
+              title={title} setTitle={setTitle}
+              start={start} setStart={setStart}
+              end={end} setEnd={setEnd}
+              color={color} setColor={setColor}
+              onAdd={() => addEvent()}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="grid lg:grid-cols-[2.4fr_1fr] gap-6 items-start">
+          {/* Неделя: 7 колонок с лентой времени */}
+          <div className="bf-card overflow-x-auto">
+            <div className="min-w-[900px]">
+              <div className="grid grid-cols-7 border-b border-border/60 sticky top-0 bg-card z-10">
+                {weekDays.map((d) => {
+                  const isToday = sameDay(d, today)
+                  const isSel = sameDay(d, selected)
+                  return (
+                    <button
+                      key={dayISO(d)}
+                      type="button"
+                      onClick={() => { setSelected(d); setAnchor(d) }}
+                      className={cn(
+                        'py-2.5 text-center transition-colors cursor-pointer border-b-2',
+                        isSel ? 'border-primary' : 'border-transparent',
+                      )}
+                    >
+                      <div className={cn('text-[10px] uppercase tracking-wider', isToday ? 'text-primary font-bold' : 'text-muted-foreground')}>
+                        {weekdayShort(d)}
+                      </div>
+                      <div
+                        className={cn(
+                          'w-8 h-8 mx-auto mt-0.5 flex items-center justify-center text-sm font-semibold rounded-full',
+                          isToday && 'bg-gradient-to-br from-[hsl(262,95%,76%)] to-[hsl(290,85%,58%)] text-white shadow-[0_0_14px_-2px_hsl(272,90%,60%/0.7)]',
+                        )}
+                      >
+                        {d.getDate()}
+                      </div>
+                    </button>
+                  )
+                })}
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="e-end">Конец</Label>
-                <Input id="e-end" type="time" value={end} onChange={(e) => setEnd(e.target.value)} disabled={!start} />
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Цвет</Label>
-              <div className="flex gap-2.5">
-                {EVENT_COLORS.map((c) => (
-                  <button
-                    key={c.value}
-                    type="button"
-                    title={c.name}
-                    aria-label={c.name}
-                    onClick={() => setColor(c.value)}
-                    className={cn(
-                      'w-7 h-7 rounded-full border-2 transition-all cursor-pointer',
-                      color === c.value ? 'scale-110 border-white/80' : 'border-transparent opacity-70 hover:opacity-100',
-                    )}
-                    style={{ background: c.value, boxShadow: color === c.value ? `0 0 14px ${c.value}88` : undefined }}
-                  />
+              <div className="grid grid-cols-7 relative">
+                <div className="absolute left-0 top-0 bottom-0 w-12 border-r border-border/60" />
+                {weekDays.map((d) => (
+                  <div key={dayISO(d)} className={cn('border-l border-border/40 first:border-l-0 min-h-[200px]', sameDay(d, selected) && 'bg-primary/[0.045]')}>
+                    <div className="pl-1 pr-1 pt-2">
+                      <DayTimeline date={d} events={eventsOfDay(dayISO(d))} compact onPick={quickAdd} />
+                    </div>
+                  </div>
                 ))}
               </div>
             </div>
-            <Button className="w-full" onClick={addEvent} disabled={!title.trim()}>
-              <Plus className="w-4 h-4" /> Добавить на {formatDayLong(selected)}
-            </Button>
-            <p className="text-[11px] text-muted-foreground leading-relaxed">
-              Без времени событие станет «на весь день». Пустое время окончания — только время начала.
-            </p>
+            <div className="border-t border-border/60 px-4 py-2 text-[11px] text-muted-foreground">
+              Лента с {String(DAY_START / 60).padStart(2, '0')}:00 до 24:00 · кликните по времени, чтобы создать событие
+            </div>
+          </div>
+
+          <div className="space-y-5">
+            <UpcomingCard upcoming={upcoming} onGo={(iso) => { const d = new Date(iso + 'T00:00:00'); setSelected(d); setAnchor(d) }} />
+            <DayPanel
+              selected={selected}
+              selEvents={selEvents}
+              removeEvent={removeEvent}
+              title={title} setTitle={setTitle}
+              start={start} setStart={setStart}
+              end={end} setEnd={setEnd}
+              color={color} setColor={setColor}
+              onAdd={() => addEvent()}
+            />
           </div>
         </div>
-      </div>
+      )}
     </CabinetLayout>
+  )
+}
+
+/** Карточка «Ближайшие события». */
+function UpcomingCard({ upcoming, onGo }: { upcoming: PlannedEvent[]; onGo: (iso: string) => void }) {
+  if (upcoming.length === 0) return null
+  return (
+    <div className="bf-card p-5">
+      <div className="flex items-center gap-2 mb-3">
+        <AlarmClock className="w-4 h-4 text-primary" />
+        <div className="font-bold text-sm">Ближайшие события</div>
+      </div>
+      <div className="space-y-2">
+        {upcoming.map((e) => {
+          const d = new Date(e.date + 'T00:00:00')
+          const today = new Date()
+          const isToday = e.date === dayISO(today)
+          const tomorrow = dayISO(addDays(today, 1))
+          return (
+            <button
+              key={e.id}
+              type="button"
+              onClick={() => onGo(e.date)}
+              className="w-full flex items-center gap-3 rounded-lg border border-border bg-background/40 px-3 py-2 hover:border-primary/40 transition-colors cursor-pointer text-left"
+            >
+              <div className="text-center shrink-0 w-11">
+                <div className="font-display font-bold text-lg leading-none" style={{ color: e.color }}>{d.getDate()}</div>
+                <div className="text-[9px] uppercase tracking-wide text-muted-foreground">
+                  {isToday ? 'сегодня' : e.date === tomorrow ? 'завтра' : ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][d.getMonth()]}
+                </div>
+              </div>
+              <span className="w-1 self-stretch rounded-full" style={{ background: e.color }} />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium truncate">{e.title}</div>
+                <div className="text-[11px] text-muted-foreground">{timeLabel(e)}</div>
+              </div>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/** Панель выбранного дня + форма добавления. */
+function DayPanel(props: {
+  selected: Date
+  selEvents: PlannedEvent[]
+  removeEvent: (id: string) => void
+  title: string
+  setTitle: (v: string) => void
+  start: string
+  setStart: (v: string) => void
+  end: string
+  setEnd: (v: string) => void
+  color: string
+  setColor: (v: string) => void
+  onAdd: () => void
+}) {
+  const { selected, selEvents, removeEvent, title, setTitle, start, setStart, end, setEnd, color, setColor, onAdd } = props
+  return (
+    <>
+      <div className="bf-card p-5">
+        <div className="flex items-center justify-between mb-1">
+          <div>
+            <div className="text-[10px] uppercase tracking-widest text-muted-foreground">{weekdayShort(selected)}</div>
+            <div className="font-display font-bold text-xl capitalize">{formatDayLong(selected)}</div>
+          </div>
+          <CalendarDays className="w-5 h-5 text-primary" />
+        </div>
+
+        <div className="mt-3 space-y-2">
+          {selEvents.length === 0 && (
+            <div className="text-sm text-muted-foreground py-2">Событий нет — добавьте план ниже.</div>
+          )}
+          {selEvents.map((e) => (
+            <div key={e.id} className="flex items-center gap-2.5 rounded-lg border border-border bg-background/40 px-3 py-2">
+              <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: e.color, boxShadow: `0 0 8px ${e.color}66` }} />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium truncate">{e.title}</div>
+                <div className="text-[11px] text-muted-foreground flex items-center gap-1">
+                  <Clock className="w-3 h-3" /> {timeLabel(e)}
+                </div>
+              </div>
+              <button type="button" aria-label="Удалить событие" onClick={() => removeEvent(e.id)} className="text-muted-foreground hover:text-destructive transition-colors cursor-pointer p-1 shrink-0">
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Форма добавления */}
+      <div className="bf-card p-5 space-y-3.5">
+        <div className="font-bold text-sm">Новое событие</div>
+        <div className="space-y-1.5">
+          <Label htmlFor="e-title">Название</Label>
+          <Input id="e-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Например: созвон с командой" />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="e-start">Начало</Label>
+            <Input id="e-start" type="time" value={start} onChange={(e) => setStart(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="e-end">Конец</Label>
+            <Input id="e-end" type="time" value={end} onChange={(e) => setEnd(e.target.value)} disabled={!start} />
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label>Цвет</Label>
+          <div className="flex gap-2.5 flex-wrap">
+            {EVENT_COLORS.map((c) => (
+              <button
+                key={c.value}
+                type="button"
+                title={c.name}
+                aria-label={c.name}
+                onClick={() => setColor(c.value)}
+                className={cn(
+                  'w-7 h-7 rounded-full border-2 transition-all cursor-pointer',
+                  color === c.value ? 'scale-110 border-white/80' : 'border-transparent opacity-70 hover:opacity-100',
+                )}
+                style={{ background: c.value, boxShadow: color === c.value ? `0 0 14px ${c.value}88` : undefined }}
+              />
+            ))}
+          </div>
+        </div>
+        <Button className="w-full" onClick={onAdd} disabled={!title.trim()}>
+          <Plus className="w-4 h-4" /> Добавить на {formatDayLong(selected)}
+        </Button>
+        <p className="text-[11px] text-muted-foreground leading-relaxed">
+          Без времени событие станет «на весь день». Пустое время окончания — только время начала.
+        </p>
+      </div>
+    </>
   )
 }
