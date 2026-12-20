@@ -160,8 +160,9 @@ export async function fetchEntitlement(key: string): Promise<{ entitlement: { pl
 
 /** Результат разбора голосовой заметки ИИ-агентом (санитизирован на сервере). */
 export interface AiAction {
+  engine?: 'local' | 'llm'
   transactions: { type: 'income' | 'expense'; amount: number; category: string; date: string; note: string }[]
-  events: { title: string; date: string; start: string; end: string }[]
+  events: { title: string; date: string; start: string | null; end: string | null }[]
   habits: { name: string; date: string }[]
   goals: { title: string; add: number }[]
 }

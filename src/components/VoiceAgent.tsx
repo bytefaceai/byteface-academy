@@ -389,7 +389,9 @@ export function VoiceAgent() {
                         <label key={i} className="flex items-center gap-3 rounded-xl border border-border bg-background/50 px-3 py-2.5 cursor-pointer">
                           <input type="checkbox" checked={a.on} onChange={(e) => setActions({ ...actions, events: actions.events.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)) })} className="accent-violet-500" />
                           <span className="text-sm flex-1 min-w-0 truncate">{a.e.title}</span>
-                          <span className="text-[11px] text-muted-foreground shrink-0">{fmtDate(a.e.date)} · {a.e.start}–{a.e.end}</span>
+                          <span className="text-[11px] text-muted-foreground shrink-0">
+                            {fmtDate(a.e.date)}{a.e.start ? ` · ${a.e.start}–${a.e.end}` : ' · весь день'}
+                          </span>
                         </label>
                       ))}
                     </div>
