@@ -354,7 +354,7 @@ export function VoiceAgent() {
             </span>
             <div className="flex-1 min-w-0">
               <div className="text-sm font-semibold">Голосовой агент</div>
-              <div className="text-[11px] text-muted-foreground truncate">Надиктуйте — сам разложу по разделам</div>
+              <div className="text-[11px] text-muted-foreground truncate">Надиктуйте — сам разложу по разделам · v4</div>
             </div>
             <button type="button" onClick={close} className="text-muted-foreground hover:text-foreground cursor-pointer p-1" aria-label="Закрыть">
               <X className="w-4 h-4" />
