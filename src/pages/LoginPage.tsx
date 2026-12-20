@@ -1,33 +1,38 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router'
 import { Check, MonitorSmartphone, Send, TrendingUp } from 'lucide-react'
 import { Logo } from '@/components/Logo'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { useStore } from '@/store/AppStore'
+import { useStore, type TelegramProfile } from '@/store/AppStore'
 
 const LITE_FEATURES = ['Все 10 направлений сразу после оплаты', 'Видеоуроки с сохранением прогресса', 'Тексты, изображения и файлы', '1 000 ₽ в месяц · отмена в любой момент']
 
 /** Имя бота: если задано — вход ведёт через бота (Telegram Mini App, без номера телефона). */
 const TG_BOT_NAME: string = import.meta.env.VITE_TELEGRAM_BOT_NAME || ''
-const BUILD = '2026-12-20.4'
+const BUILD = '2026-12-20.5'
 
 type TgDiag =
   | { state: 'pending' }
   | { state: 'no' }
   | { state: 'bridge'; userId?: number; name?: string }
-  | { state: 'logged'; userId?: number }
-  | { state: 'error'; message: string }
+
+declare global {
+  interface Window {
+    onTelegramAuth?: (user: TelegramProfile) => void
+  }
+}
 
 export default function LoginPage() {
-  const { state, currentUser, login } = useStore()
+  const { state, currentUser, login, loginWithTelegram } = useStore()
   const [diag, setDiag] = useState<TgDiag>({ state: 'pending' })
+  const widgetRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let tries = 0
     const t = setInterval(() => {
       const w = window as unknown as {
-        Telegram?: { WebApp?: { ready?: () => void; expand?: () => void; initDataUnsafe?: { user?: { id: number; first_name?: string; last_name?: string; username?: string; photo_url?: string } } } }
+        Telegram?: { WebApp?: { initDataUnsafe?: { user?: { id: number; first_name?: string; last_name?: string; username?: string; photo_url?: string } } } }
       }
       const webapp = w.Telegram?.WebApp
       if (webapp) {
@@ -41,6 +46,27 @@ export default function LoginPage() {
     }, 300)
     return () => clearInterval(t)
   }, [])
+
+  // Запасной вход: если Mini App не открылся (браузер без bridge) — показываем
+  // официальный виджет Telegram прямо на странице, чтобы клиент не застрял.
+  useEffect(() => {
+    if (!TG_BOT_NAME || diag.state !== 'no' || !widgetRef.current) return
+    window.onTelegramAuth = (user) => {
+      localStorage.setItem('bfa-auth-verified', '0')
+      loginWithTelegram(user)
+    }
+    const script = document.createElement('script')
+    script.src = 'https://telegram.org/js/telegram-widget.js?22'
+    script.async = true
+    script.setAttribute('data-telegram-login', TG_BOT_NAME)
+    script.setAttribute('data-size', 'large')
+    script.setAttribute('data-onauth', 'onTelegramAuth(user)')
+    widgetRef.current.appendChild(script)
+    return () => {
+      window.onTelegramAuth = undefined
+      widgetRef.current?.replaceChildren()
+    }
+  }, [diag.state, loginWithTelegram])
 
   if (currentUser) return <Navigate to="/directions" replace />
 
@@ -164,6 +190,15 @@ export default function LoginPage() {
                 )}
                 {diag.state === 'pending' && <span className="text-muted-foreground">Проверяем подключение Telegram… (сборка {BUILD})</span>}
               </p>
+              {diag.state === 'no' && (
+                <div className="space-y-2.5 pt-3 border-t border-border">
+                  <p className="text-xs text-muted-foreground text-center leading-relaxed">
+                    Telegram не открыл приложение внутри себя (устаревшая версия или веб-версия).
+                    Войдите прямо здесь — подтвердите вход в Telegram:
+                  </p>
+                  <div ref={widgetRef} className="flex justify-center [&>iframe]:!w-full [&>iframe]:max-w-[340px]" />
+                </div>
+              )}
               <Dialog>
                 <DialogTrigger asChild>
                   <button type="button" className="w-full text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer">
