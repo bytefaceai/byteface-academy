@@ -1,40 +1,67 @@
-import { useState } from 'react'
-import { Check, ExternalLink, Loader2, Lock, Send } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Check, ExternalLink, Loader2, Lock, RefreshCw, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { useStore } from '@/store/AppStore'
+import { fetchEntitlement, getWorkerSyncKey } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 type Step = 'form' | 'processing' | 'done'
 
-/** Ссылка на товар «Подписка Lite» в Tribute (задаётся в .env, см. .env.example). */
-const TRIBUTE_PAY_URL: string = import.meta.env.VITE_TRIBUTE_PAY_URL || ''
-
-/** Сценарий оплаты подписки Lite.
- *  Продакшен: переход на платёжную страницу Tribute, доступ активируется
- *  серверным вебхуком (см. payments/README.md). Без ссылки — демо-режим. */
-export function PayDialog({ userId, trigger }: { userId: string; trigger: React.ReactNode }) {
-  const { payLite } = useStore()
+/**
+ * Сценарий оплаты подписки Lite.
+ * С payUrl: переход на платёжную страницу Tribute, доступ активируется серверным
+ * вебхуком, диалог проверяет entitlement и применяет его локально.
+ * Без payUrl: демо-режим для презентации.
+ */
+export function PayDialog({ userId, payUrl, trigger }: { userId: string; payUrl?: string; trigger: React.ReactNode }) {
+  const { payLite, applyEntitlement } = useStore()
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState<Step>('form')
+  const [activated, setActivated] = useState(false)
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  const stopPolling = () => {
+    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null }
+  }
+
+  // Опрашиваем сервер: как только Tribute-платёж подтверждён — применяем доступ
+  useEffect(() => {
+    if (!open || step !== 'processing' || !payUrl) return
+    const check = async () => {
+      const key = getWorkerSyncKey()
+      if (!key) return
+      const res = await fetchEntitlement(key)
+      if (res?.entitlement && new Date(res.entitlement.until).getTime() > Date.now()) {
+        stopPolling()
+        applyEntitlement(userId, res.entitlement.plan, res.entitlement.until, res.payments)
+        setActivated(true)
+        setStep('done')
+      }
+    }
+    void check()
+    timerRef.current = setInterval(() => void check(), 5000)
+    return stopPolling
+  }, [open, step, payUrl, userId, applyEntitlement])
 
   const startDemoPayment = () => {
     setStep('processing')
-    // имитация ожидания подтверждения провайдера
     setTimeout(() => {
       payLite(userId)
+      setActivated(true)
       setStep('done')
     }, 1600)
   }
 
   const goToTribute = () => {
-    window.open(TRIBUTE_PAY_URL, '_blank', 'noopener,noreferrer')
+    if (payUrl) window.open(payUrl, '_blank', 'noopener,noreferrer')
     setStep('processing')
   }
 
   const close = () => {
+    stopPolling()
     setOpen(false)
-    setTimeout(() => setStep('form'), 250)
+    setTimeout(() => { setStep('form'); setActivated(false) }, 250)
   }
 
   return (
@@ -53,16 +80,16 @@ export function PayDialog({ userId, trigger }: { userId: string; trigger: React.
                 <div className="flex justify-between"><span className="text-muted-foreground">К оплате</span><span className="font-bold">1 000 ₽</span></div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Провайдер</span>
-                  <span className="font-medium">{TRIBUTE_PAY_URL ? 'Tribute' : 'Демо-эквайринг'}</span>
+                  <span className="font-medium">{payUrl ? 'Tribute' : 'Демо-эквайринг'}</span>
                 </div>
               </div>
               <p className="text-xs text-muted-foreground flex gap-2">
                 <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                {TRIBUTE_PAY_URL
-                  ? 'Оплата проходит на защищённой странице Tribute в Telegram. Доступ активируется автоматически после подтверждения платежа.'
-                  : 'Демо-режим: добавьте VITE_TRIBUTE_PAY_URL в .env, чтобы принимать реальные платежи через Tribute. Доступ активируется по серверному подтверждению.'}
+                {payUrl
+                  ? 'Оплата проходит на защищённой странице Tribute в Telegram (карты, СБП, Stars). Доступ активируется автоматически сразу после подтверждения платежа.'
+                  : 'Демо-режим: оплата симулируется без списания средств. Реальные платежи появятся здесь после подключения Tribute.'}
               </p>
-              {TRIBUTE_PAY_URL ? (
+              {payUrl ? (
                 <Button className="w-full" size="lg" onClick={goToTribute}>
                   <ExternalLink className="w-4 h-4" /> Оплатить 1 000 ₽ через Tribute
                 </Button>
@@ -77,7 +104,7 @@ export function PayDialog({ userId, trigger }: { userId: string; trigger: React.
 
         {step === 'processing' && (
           <div className="flex flex-col items-center py-10 gap-4">
-            {TRIBUTE_PAY_URL ? (
+            {payUrl ? (
               <>
                 <div className="w-14 h-14 rounded-full bg-primary/15 text-primary flex items-center justify-center">
                   <ExternalLink className="w-6 h-6" />
@@ -85,13 +112,16 @@ export function PayDialog({ userId, trigger }: { userId: string; trigger: React.
                 <div className="text-center">
                   <div className="font-semibold">Завершите оплату в Telegram</div>
                   <div className="text-sm text-muted-foreground mt-1 max-w-xs">
-                    Мы открыли страницу оплаты Tribute в новой вкладке. После оплаты подписка активируется автоматически в течение минуты.
+                    Мы открыли страницу оплаты Tribute. Это окно само проверит платёж и активирует подписку — ничего нажимать не нужно.
                   </div>
                 </div>
-                <Button variant="outline" className="w-full" onClick={close}>Готово, я оплатил</Button>
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Проверяем оплату каждые 5 секунд…
+                </div>
+                <Button variant="outline" className="w-full" onClick={close}>Закрыть, проверю позже</Button>
                 <p className="text-xs text-muted-foreground text-center">
                   Не открылась вкладка?{' '}
-                  <a href={TRIBUTE_PAY_URL} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+                  <a href={payUrl} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
                     Перейти к оплате
                   </a>
                 </p>
@@ -111,16 +141,23 @@ export function PayDialog({ userId, trigger }: { userId: string; trigger: React.
         {step === 'done' && (
           <div className="flex flex-col items-center py-8 gap-4 text-center">
             <div className={cn('w-14 h-14 rounded-full bg-primary/15 text-primary flex items-center justify-center')}>
-              {TRIBUTE_PAY_URL ? <Check className="w-6 h-6" /> : <Send className="w-6 h-6 -rotate-12" />}
+              {activated ? <Check className="w-6 h-6" /> : <Send className="w-6 h-6 -rotate-12" />}
             </div>
             <div>
-              <div className="text-lg font-bold">{TRIBUTE_PAY_URL ? 'Заявка на оплату создана' : 'Оплата прошла'}</div>
+              <div className="text-lg font-bold">{payUrl ? (activated ? 'Подписка активирована' : 'Заявка на оплату создана') : 'Оплата прошла'}</div>
               <div className="text-sm text-muted-foreground mt-1">
-                {TRIBUTE_PAY_URL
-                  ? 'Как только Tribute подтвердит платёж, подписка Lite продлится на 30 дней, а платёж появится в реестре.'
+                {payUrl
+                  ? (activated
+                      ? 'Оплата подтверждена Tribute, доступ открыт. Приятного обучения!'
+                      : 'Как только Tribute подтвердит платёж, подписка активируется автоматически при следующей проверке.')
                   : 'Подписка Lite продлена на 30 дней. Платёж записан в реестр.'}
               </div>
             </div>
+            {payUrl && !activated && (
+              <Button variant="outline" className="w-full" onClick={() => setStep('processing')}>
+                <RefreshCw className="w-4 h-4" /> Проверить оплату ещё раз
+              </Button>
+            )}
             <Button className="w-full" onClick={close}>Готово</Button>
           </div>
         )}

@@ -1,11 +1,14 @@
-import { AlertTriangle, CheckCircle2, Clock, CreditCard } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { AlertTriangle, CheckCircle2, Clock, CreditCard, RefreshCw } from 'lucide-react'
 import { CabinetLayout, PageHeader } from '@/components/CabinetLayout'
 import { PayDialog } from '@/components/PayDialog'
 import { Button } from '@/components/ui/button'
 import { formatDate, formatMoney, formatDateTime } from '@/data/seed'
 import { useStore } from '@/store/AppStore'
+import { fetchEntitlement, fetchPaylinks, getWorkerSyncKey, type Paylinks } from '@/lib/api'
 import type { PaymentStatus } from '@/types'
 import { cn } from '@/lib/utils'
+import { toast } from 'sonner'
 
 const STATUS_META: Record<PaymentStatus, { label: string; cls: string }> = {
   succeeded: { label: 'Успешен', cls: 'text-primary border-primary/40 bg-primary/10' },
@@ -14,11 +17,36 @@ const STATUS_META: Record<PaymentStatus, { label: string; cls: string }> = {
 }
 
 export default function SubscriptionPage() {
-  const { state, currentUser, isSubActive } = useStore()
+  const { state, currentUser, isSubActive, applyEntitlement } = useStore()
   const userId = currentUser!.id
   const sub = state.subscriptions[userId]
   const active = isSubActive(userId)
   const myPayments = state.payments.filter((p) => p.userId === userId).slice(0, 8)
+  const [links, setLinks] = useState<Paylinks>({})
+  const [checking, setChecking] = useState(false)
+
+  useEffect(() => {
+    let live = true
+    fetchPaylinks().then((l) => { if (live) setLinks(l) })
+    return () => { live = false }
+  }, [])
+
+  const checkNow = async () => {
+    const key = getWorkerSyncKey()
+    if (!key) {
+      toast.info('Синхронизация не включена', { description: 'Откройте раздел «Финансы» и нажмите «Включить синхронизацию», затем повторите проверку.' })
+      return
+    }
+    setChecking(true)
+    const res = await fetchEntitlement(key)
+    setChecking(false)
+    if (res?.entitlement && new Date(res.entitlement.until).getTime() > Date.now()) {
+      applyEntitlement(userId, res.entitlement.plan, res.entitlement.until, res.payments)
+      toast.success('Оплата найдена', { description: `Тариф ${res.entitlement.plan === 'pro' ? 'Pro' : 'Lite'} активен до ${formatDate(res.entitlement.until)}.` })
+    } else {
+      toast.info('Оплат пока нет', { description: 'Если вы только оплатили, подождите минуту и проверьте снова — подтверждение приходит от Tribute.' })
+    }
+  }
 
   return (
     <CabinetLayout>
@@ -57,6 +85,7 @@ export default function SubscriptionPage() {
           {active ? (
             <PayDialog
               userId={userId}
+              payUrl={links.lite?.tg || links.lite?.web}
               trigger={
                 <Button className="w-full" size="lg" variant="outline">
                   <Clock className="w-4 h-4" /> Продлить на 30 дней
@@ -66,6 +95,7 @@ export default function SubscriptionPage() {
           ) : (
             <PayDialog
               userId={userId}
+              payUrl={links.lite?.tg || links.lite?.web}
               trigger={
                 <Button className="w-full" size="lg">
                   <CreditCard className="w-4 h-4" /> Оформить за 1 000 ₽
@@ -82,24 +112,45 @@ export default function SubscriptionPage() {
           )}
         </div>
 
-        {/* Pro — закрыт */}
-        <div className="bf-card p-6 space-y-4 opacity-90">
-          <div className="flex items-center justify-between">
-            <span className="font-bold text-lg">Pro</span>
-            <span className="rounded-full border border-border px-3 py-1 text-xs font-medium text-muted-foreground">Скоро</span>
+        {/* Pro */}
+        {links.pro ? (
+          <div className="bf-card p-6 space-y-4 border-primary/40">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-lg">Pro</span>
+              <span className="rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs font-medium text-primary">Оплата через Tribute</span>
+            </div>
+            <div className="text-3xl font-bold">10 000 ₽ <span className="text-base font-medium text-muted-foreground">+ 1 000 ₽ / мес</span></div>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Разовый платёж + ежемесячная подписка. Доступ активируется автоматически после оплаты.
+            </p>
+            <a href={links.pro.tg || links.pro.web} target="_blank" rel="noopener noreferrer" className="block">
+              <Button className="w-full" size="lg"><CreditCard className="w-4 h-4" /> Оплатить через Tribute</Button>
+            </a>
           </div>
-          <div className="text-3xl font-bold text-muted-foreground">10 000 ₽ <span className="text-base font-medium">+ 1 000 ₽ / мес</span></div>
-          <p className="text-sm text-muted-foreground leading-relaxed">
-            Тариф в разработке: модель «разовый платёж + подписка» согласуется с заказчиком.
-            Самостоятельная покупка недоступна — включение будет возможно через админ-панель.
-          </p>
-          <Button variant="outline" disabled className="w-full">Недоступно в первой версии</Button>
-        </div>
+        ) : (
+          <div className="bf-card p-6 space-y-4 opacity-90">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-lg">Pro</span>
+              <span className="rounded-full border border-border px-3 py-1 text-xs font-medium text-muted-foreground">Скоро</span>
+            </div>
+            <div className="text-3xl font-bold text-muted-foreground">10 000 ₽ <span className="text-base font-medium">+ 1 000 ₽ / мес</span></div>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Тариф в разработке: модель «разовый платёж + подписка» согласуется с заказчиком.
+              Самостоятельная покупка недоступна — включение будет возможно через админ-панель.
+            </p>
+            <Button variant="outline" disabled className="w-full">Недоступно в первой версии</Button>
+          </div>
+        )}
       </div>
 
       {/* История оплат */}
       <div className="mt-10">
-        <h2 className="text-lg font-bold tracking-tight mb-4">История оплат</h2>
+        <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
+          <h2 className="text-lg font-bold tracking-tight">История оплат</h2>
+          <Button variant="outline" size="sm" onClick={() => void checkNow()} disabled={checking}>
+            <RefreshCw className={cn('w-4 h-4', checking && 'animate-spin')} /> Проверить оплату
+          </Button>
+        </div>
         {myPayments.length === 0 ? (
           <div className="bf-card p-8 text-center text-muted-foreground text-sm">Платежей пока нет.</div>
         ) : (

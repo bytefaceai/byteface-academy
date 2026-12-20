@@ -59,6 +59,8 @@ interface StoreShape {
   markOpened: (userId: string, blockId: string) => void
   markLessonCompleted: (userId: string, lessonId: string) => void
   payLite: (userId: string) => 'success'
+  /** Применяет подтверждённый сервером платный доступ (оплата через Tribute). */
+  applyEntitlement: (userId: string, plan: 'lite' | 'pro', until: string, payments: { id: string; name?: string; amount?: number | null; currency?: string; date?: string; status?: string }[]) => void
   // действия администратора
   saveDirection: (dir: Direction) => void
   addDirection: () => string
@@ -319,6 +321,51 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     return 'success'
   }, [])
 
+  const applyEntitlement = useCallback((userId: string, plan: 'lite' | 'pro', until: string, payments: { id: string; name?: string; amount?: number | null; currency?: string; date?: string; status?: string }[]) => {
+    setState((s) => {
+      const untilMs = new Date(until).getTime()
+      if (Number.isNaN(untilMs)) return s
+      const cur = s.subscriptions[userId]
+      if (cur && new Date(cur.endsAt).getTime() >= untilMs && cur.plan === plan) {
+        // доступ уже применён — только докидываем недостающие платежи
+        const known = new Set(s.payments.map((p) => p.providerId))
+        const fresh = payments
+          .filter((p) => p.status === 'ok' && !known.has(`trb_${p.id}`))
+          .map((p) => ({
+            id: genId('pay'), userId, plan,
+            amount: p.amount ?? 0,
+            status: 'succeeded' as const,
+            providerId: `trb_${p.id}`,
+            createdAt: p.date ? new Date(p.date).toISOString() : iso(now()),
+          }))
+        return fresh.length ? { ...s, payments: [...fresh, ...s.payments] } : s
+      }
+      const fresh = payments
+        .filter((p) => p.status === 'ok' && !s.payments.some((x) => x.providerId === `trb_${p.id}`))
+        .map((p) => ({
+          id: genId('pay'), userId, plan,
+          amount: p.amount ?? 0,
+          status: 'succeeded' as const,
+          providerId: `trb_${p.id}`,
+          createdAt: p.date ? new Date(p.date).toISOString() : iso(now()),
+        }))
+      return {
+        ...s,
+        payments: [...fresh, ...s.payments],
+        subscriptions: {
+          ...s.subscriptions,
+          [userId]: {
+            userId, plan,
+            status: 'active' as const,
+            startedAt: cur?.startedAt ?? iso(now()),
+            endsAt: new Date(untilMs).toISOString(),
+            source: 'payment' as const,
+          },
+        },
+      }
+    })
+  }, [])
+
   // ---------- Админские действия ----------
   const saveDirection = useCallback((dir: Direction) => {
     setState((s) => ({ ...s, directions: s.directions.map((d) => (d.id === dir.id ? dir : d)) }))
@@ -445,7 +492,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const value: StoreShape = {
     state, currentUser, login, loginWithTelegram, logout,
     lessonsOf, blocksOf, progressOf, directionProgress, lessonState, lessonPercent, isSubActive,
-    recordVideoTick, markOpened, markLessonCompleted, payLite,
+    recordVideoTick, markOpened, markLessonCompleted, payLite, applyEntitlement,
     saveDirection, addDirection, deleteDirection, saveLesson, addLesson, deleteLesson,
     addBlock, updateBlock, deleteBlock, moveBlock, extendUser,
   }

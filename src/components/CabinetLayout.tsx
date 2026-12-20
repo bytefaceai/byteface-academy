@@ -1,3 +1,4 @@
+import { useEffect, type ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router'
 import {
   BookOpen, CalendarDays, ChevronLeft, CreditCard, Flag, LayoutGrid, LogOut, Menu, PiggyBank, ShieldCheck, Target, Users, Wallet, LayoutDashboard, Tag,
@@ -6,8 +7,8 @@ import { Logo } from '@/components/Logo'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { useStore } from '@/store/AppStore'
+import { fetchEntitlement, getWorkerSyncKey, requestWorkerSyncKey, setWorkerSyncKey } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import type { ReactNode } from 'react'
 
 function NavItems({ onNavigate }: { onNavigate?: () => void }) {
   const { currentUser, logout } = useStore()
@@ -107,6 +108,32 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
 
 /** Каркас кабинета: боковая панель на десктопе, компактное меню на мобильных. */
 export function CabinetLayout({ children }: { children: ReactNode }) {
+  const { currentUser, applyEntitlement } = useStore()
+
+  // Фоновая проверка оплат Tribute: доступ активируется на любой странице кабинета
+  useEffect(() => {
+    if (!currentUser) return
+    let stopped = false
+    const tick = async () => {
+      let key = getWorkerSyncKey()
+      if (!key) {
+        // ключа ещё нет (пользователь не открывал «Финансы») — запрашиваем сами
+        key = await requestWorkerSyncKey()
+        if (stopped) return
+        setWorkerSyncKey(key)
+      }
+      if (!key) return
+      const res = await fetchEntitlement(key)
+      if (stopped) return
+      if (res?.entitlement && new Date(res.entitlement.until).getTime() > Date.now()) {
+        applyEntitlement(currentUser.id, res.entitlement.plan, res.entitlement.until, res.payments)
+      }
+    }
+    void tick()
+    const t = setInterval(() => void tick(), 60000)
+    return () => { stopped = true; clearInterval(t) }
+  }, [currentUser, applyEntitlement])
+
   return (
     <div className="min-h-dvh flex">
       <div className="bf-atmosphere" aria-hidden />

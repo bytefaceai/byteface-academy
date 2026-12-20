@@ -57,7 +57,8 @@ export async function requestWorkerSyncKey(): Promise<string | null> {
   const tg = getTgPayload()
   if (!tg) return null
   try {
-    const res = await call('/api/key', { method: 'POST', body: JSON.stringify({ tg }) })
+    const initData: string | undefined = (window as any).Telegram?.WebApp?.initData || undefined
+    const res = await call('/api/key', { method: 'POST', body: JSON.stringify({ tg, ...(initData ? { initData } : {}) }) })
     if (!res.ok) return null
     const data = (await res.json()) as { key?: string }
     return data.key ?? null
@@ -116,5 +117,43 @@ export async function fetchRegisteredUsers(): Promise<RegisteredTgUser[]> {
     return data.users ?? []
   } catch {
     return []
+  }
+}
+
+/** Ссылки на оплату тарифов из центральной конфигурации: { lite?: {tg,web}, pro?: {...} }. */
+export interface Paylinks {
+  lite?: { tg?: string; web?: string }
+  pro?: { tg?: string; web?: string }
+}
+
+export async function fetchPaylinks(): Promise<Paylinks> {
+  try {
+    const res = await call('/api/paylinks')
+    if (!res.ok) return {}
+    const data = (await res.json()) as { links?: Paylinks }
+    return data.links ?? {}
+  } catch {
+    return {}
+  }
+}
+
+export interface EntitlementPayment {
+  id: string
+  productId?: number
+  name?: string
+  amount?: number | null
+  currency?: string
+  date?: string
+  status?: string
+}
+
+/** Платный доступ пользователя + последние платежи (по персональному ключу). */
+export async function fetchEntitlement(key: string): Promise<{ entitlement: { plan: 'lite' | 'pro'; until: string } | null; payments: EntitlementPayment[] } | null> {
+  try {
+    const res = await call(`/api/entitlement?key=${encodeURIComponent(key)}`)
+    if (!res.ok) return null
+    return (await res.json()) as { entitlement: { plan: 'lite' | 'pro'; until: string } | null; payments: EntitlementPayment[] }
+  } catch {
+    return null
   }
 }
