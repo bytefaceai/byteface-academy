@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CalendarPlus, ChevronDown, ChevronUp, Search, Send } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, CalendarPlus, ChevronDown, ChevronUp, Search, Send } from 'lucide-react'
 import { AdminBadge, CabinetLayout, PageHeader } from '@/components/CabinetLayout'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,11 +10,23 @@ import { fetchRegisteredUsers, type RegisteredTgUser } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 
+type SortKey = 'registered' | 'lastLogin' | 'name' | 'subscription' | 'spent'
+
+const SORTS: Array<[SortKey, string]> = [
+  ['registered', 'Дата регистрации'],
+  ['lastLogin', 'Последний вход'],
+  ['name', 'Имя'],
+  ['subscription', 'Подписка'],
+  ['spent', 'Сумма оплат'],
+]
+
 export default function AdminUsersPage() {
   const { state, isSubActive, extendUser } = useStore()
   const [query, setQuery] = useState('')
   const [expanded, setExpanded] = useState<string | null>(null)
   const [remoteUsers, setRemoteUsers] = useState<RegisteredTgUser[] | null>(null)
+  const [sortKey, setSortKey] = useState<SortKey>('registered')
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
 
   useEffect(() => {
     let live = true
@@ -22,16 +34,43 @@ export default function AdminUsersPage() {
     return () => { live = false }
   }, [])
 
+  const spentOf = (userId: string) =>
+    state.payments.filter((p) => p.userId === userId).reduce((s, p) => s + p.amount, 0)
+
   const students = state.users
     .filter((u) => u.role === 'student')
     .filter((u) => !query || u.name.toLowerCase().includes(query.toLowerCase()) || u.username.toLowerCase().includes(query.toLowerCase()))
-    .sort((a, b) => b.registeredAt.localeCompare(a.registeredAt))
+    .sort((a, b) => {
+      let cmp = 0
+      switch (sortKey) {
+        case 'registered':
+          cmp = a.registeredAt.localeCompare(b.registeredAt)
+          break
+        case 'lastLogin':
+          cmp = (a.lastLoginAt ?? '').localeCompare(b.lastLoginAt ?? '')
+          break
+        case 'name':
+          cmp = a.name.localeCompare(b.name, 'ru')
+          break
+        case 'subscription': {
+          const actA = isSubActive(a.id)
+          const actB = isSubActive(b.id)
+          cmp = actA === actB ? (state.subscriptions[a.id]?.endsAt ?? '').localeCompare(state.subscriptions[b.id]?.endsAt ?? '') : actA ? -1 : 1
+          break
+        }
+        case 'spent':
+          cmp = spentOf(a.id) - spentOf(b.id)
+          break
+      }
+      return sortDir === 'asc' ? cmp : -cmp
+    })
 
   // Telegram-пользователи из центрального реестра, которых нет в локальной базе устройства
   const localTgIds = new Set(state.users.map((u) => u.telegramId).filter(Boolean))
   const remoteOnly = (remoteUsers ?? [])
     .filter((r) => !localTgIds.has(Number(r.tgId)))
     .filter((r) => !query || r.name.toLowerCase().includes(query.toLowerCase()) || r.username.toLowerCase().includes(query.toLowerCase()))
+    .sort((a, b) => (sortDir === 'asc' ? 1 : -1) * a.registeredAt.localeCompare(b.registeredAt))
 
   const total = students.length + remoteOnly.length
 
@@ -50,9 +89,38 @@ export default function AdminUsersPage() {
         action={<AdminBadge />}
       />
 
-      <div className="relative mb-4 max-w-sm">
-        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск по имени или @username" className="pl-9" />
+      <div className="flex items-center gap-3 mb-4 flex-wrap">
+        <div className="relative max-w-sm flex-1 min-w-[220px]">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск по имени или @username" className="pl-9" />
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          {SORTS.map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => { if (sortKey === k) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc')); else setSortKey(k) }}
+              className={cn(
+                'rounded-full border px-3.5 py-1.5 text-sm font-medium transition-all cursor-pointer inline-flex items-center gap-1.5',
+                sortKey === k
+                  ? 'border-primary/50 bg-primary/15 text-primary shadow-[0_0_14px_-4px_hsl(272,90%,60%/0.6)]'
+                  : 'border-border text-muted-foreground hover:text-foreground hover:border-muted-foreground/40',
+              )}
+            >
+              {label}
+              {sortKey === k && (sortDir === 'asc' ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />)}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
+            title="Сменить направление сортировки"
+            aria-label="Сменить направление сортировки"
+            className="rounded-full border border-border px-2.5 py-1.5 text-muted-foreground hover:text-foreground hover:border-muted-foreground/40 transition-all cursor-pointer"
+          >
+            <ArrowUpDown className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       <div className="space-y-3">
