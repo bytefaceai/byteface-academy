@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  ArrowDownLeft, ArrowUpRight, CalendarClock, ChevronLeft, ChevronRight, Cloud, Flag, PiggyBank, Plus, Sparkles, Trash2, Trophy,
+  ArrowDownLeft, ArrowUpRight, CalendarClock, ChevronLeft, ChevronRight, Cloud, Coins, Flag, PiggyBank, Plus, Sparkles, Trash2, Trophy,
 } from 'lucide-react'
 import {
   Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import { CabinetLayout, PageHeader } from '@/components/CabinetLayout'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -61,6 +62,7 @@ const fmt = (n: number) => `${n.toLocaleString('ru-RU')} ₽`
 interface FinGoal {
   title: string
   target: number
+  extra: number // пополнения сверх накоплений
 }
 
 export default function FinancePage() {
@@ -73,6 +75,9 @@ export default function FinancePage() {
   const [syncing, setSyncing] = useState(false)
   const [fgTitle, setFgTitle] = useState('')
   const [fgTarget, setFgTarget] = useState('')
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [topUpOpen, setTopUpOpen] = useState(false)
+  const [topUpAmount, setTopUpAmount] = useState('')
 
   const txs = syncKey ? remoteTxs : localTxs
   const today = new Date()
@@ -202,6 +207,14 @@ export default function FinancePage() {
     }
   }
 
+  // Пополнение финансовой цели
+  const topUp = () => {
+    const v = Math.round(Number(topUpAmount))
+    if (!v || v <= 0 || !finGoal) return
+    setFinGoal({ ...finGoal, extra: (finGoal.extra ?? 0) + v })
+    setTopUpOpen(false)
+  }
+
   return (
     <CabinetLayout>
       <PageHeader
@@ -221,10 +234,16 @@ export default function FinancePage() {
         (() => {
           const savedAll = (txs ?? []).filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0)
             - (txs ?? []).filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
+            + (finGoal.extra ?? 0)
           const pct = finGoal.target > 0 ? Math.min(100, Math.round((savedAll / finGoal.target) * 100)) : 0
           const reached = pct >= 100
           return (
-            <div className={cn('bf-card p-4 mb-5', reached && 'border-emerald-400/40')}>
+            <div className={cn(
+              'bf-card p-4 mb-5',
+              reached
+                ? 'border-emerald-400/50 shadow-[0_0_36px_-10px_hsl(160,80%,45%/0.5)]'
+                : 'border-primary/40 shadow-[0_0_36px_-10px_hsl(272,90%,60%/0.55)]',
+            )}>
               <div className="flex items-center gap-3 flex-wrap">
                 <span className={cn(
                   'w-9 h-9 rounded-xl flex items-center justify-center border shrink-0',
@@ -242,9 +261,13 @@ export default function FinancePage() {
                     {savedAll.toLocaleString('ru-RU')} ₽ из {finGoal.target.toLocaleString('ru-RU')} ₽
                   </div>
                 </div>
-                {reached && (
+                {reached ? (
                   <Button variant="outline" size="sm" onClick={() => setFinGoal(null)}>
                     <Plus className="w-3.5 h-3.5" /> Новая цель
+                  </Button>
+                ) : (
+                  <Button variant="outline" size="sm" onClick={() => { setTopUpAmount(''); setTopUpOpen(true) }}>
+                    <Coins className="w-3.5 h-3.5" /> Пополнить
                   </Button>
                 )}
               </div>
@@ -293,7 +316,7 @@ export default function FinancePage() {
             />
             <Button
               disabled={!fgTitle.trim() || !Number(fgTarget) || Number(fgTarget) <= 0}
-              onClick={() => { setFinGoal({ title: fgTitle.trim(), target: Math.round(Number(fgTarget)) }); setFgTitle(''); setFgTarget('') }}
+              onClick={() => setConfirmOpen(true)}
             >
               <Plus className="w-4 h-4" /> Поставить цель
             </Button>
@@ -643,6 +666,64 @@ export default function FinancePage() {
         </div>
       </div>
 
+      {/* Предупреждение при постановке цели */}
+      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Поставить цель «{fgTitle.trim()}»?</DialogTitle>
+          </DialogHeader>
+          <div className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3.5 py-2.5 text-sm text-amber-200">
+            Внимание: цель невозможно убрать или изменить, пока она не будет достигнута. Она будет висеть на виду и напоминать о себе.
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmOpen(false)}>Отмена</Button>
+            <Button onClick={() => { setFinGoal({ title: fgTitle.trim(), target: Math.round(Number(fgTarget)), extra: 0 }); setFgTitle(''); setFgTarget(''); setConfirmOpen(false) }}>
+              <Flag className="w-4 h-4" /> Поставить цель
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Пополнение цели */}
+      <Dialog open={topUpOpen} onOpenChange={setTopUpOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Пополнить цель «{finGoal?.title}»</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-1">
+            <div className="flex gap-2">
+              {[1000, 5000, 10000].map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => setTopUpAmount(String(q))}
+                  className={cn(
+                    'flex-1 rounded-lg border px-2 py-1.5 text-xs font-semibold tabular-nums transition-all cursor-pointer',
+                    Number(topUpAmount) === q
+                      ? 'border-primary/50 bg-primary/10 text-primary'
+                      : 'border-border text-muted-foreground hover:border-primary/40 hover:text-primary',
+                  )}
+                >
+                  +{q.toLocaleString('ru-RU')} ₽
+                </button>
+              ))}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="fg-topup">Сумма пополнения, ₽</Label>
+              <Input id="fg-topup" type="number" min={1} value={topUpAmount} onChange={(e) => setTopUpAmount(e.target.value)} placeholder="0" className="tabular-nums" />
+            </div>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              Пополнение добавляется к накоплениям по цели и не создаёт операцию в учёте.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setTopUpOpen(false)}>Отмена</Button>
+            <Button onClick={topUp} disabled={!Number(topUpAmount) || Number(topUpAmount) <= 0}>
+              <Coins className="w-4 h-4" /> Пополнить
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </CabinetLayout>
   )
 }
