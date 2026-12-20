@@ -10,28 +10,36 @@ const LITE_FEATURES = ['Все 10 направлений сразу после �
 
 /** Имя бота: если задано — вход ведёт через бота (Telegram Mini App, без номера телефона). */
 const TG_BOT_NAME: string = import.meta.env.VITE_TELEGRAM_BOT_NAME || ''
-const BUILD = '2026-12-20.3'
+const BUILD = '2026-12-20.4'
+
+type TgDiag =
+  | { state: 'pending' }
+  | { state: 'no' }
+  | { state: 'bridge'; userId?: number; name?: string }
+  | { state: 'logged'; userId?: number }
+  | { state: 'error'; message: string }
 
 export default function LoginPage() {
   const { state, currentUser, login } = useStore()
-  const [tgBridge, setTgBridge] = useState<'pending' | 'yes' | 'no'>('pending')
+  const [diag, setDiag] = useState<TgDiag>({ state: 'pending' })
 
   useEffect(() => {
+    let tries = 0
     const t = setInterval(() => {
-      const w = window as unknown as { Telegram?: { WebApp?: unknown } }
-      if (w.Telegram?.WebApp) {
-        setTgBridge('yes')
+      const w = window as unknown as {
+        Telegram?: { WebApp?: { ready?: () => void; expand?: () => void; initDataUnsafe?: { user?: { id: number; first_name?: string; last_name?: string; username?: string; photo_url?: string } } } }
+      }
+      const webapp = w.Telegram?.WebApp
+      if (webapp) {
         clearInterval(t)
+        const u = webapp.initDataUnsafe?.user
+        setDiag({ state: 'bridge', userId: u?.id, name: u ? [u.first_name, u.last_name].filter(Boolean).join(' ') : undefined })
+      } else if (++tries > 30) {
+        clearInterval(t)
+        setDiag((v) => (v.state === 'pending' ? { state: 'no' } : v))
       }
     }, 300)
-    const stop = setTimeout(() => {
-      setTgBridge((v) => (v === 'pending' ? 'no' : v))
-      clearInterval(t)
-    }, 10000)
-    return () => {
-      clearInterval(t)
-      clearTimeout(stop)
-    }
+    return () => clearInterval(t)
   }, [])
 
   if (currentUser) return <Navigate to="/directions" replace />
@@ -135,15 +143,26 @@ export default function LoginPage() {
                 имя и фото подтянутся из вашего профиля.
               </p>
               <p className="text-[11px] text-center leading-relaxed" data-testid="tg-diagnostic">
-                {tgBridge === 'yes' && <span className="text-emerald-400">✅ Telegram подключён — вход выполняется автоматически</span>}
-                {tgBridge === 'no' && (
-                  <span className="text-amber-400">
-                    ⚠️ Сайт открылся вне Telegram (в обычном браузере), поэтому автовхода нет.
-                    Обновите Telegram до последней версии; на Windows установите WebView2 Runtime —
-                    тогда приложение будет открываться внутри Telegram.
+                {diag.state === 'bridge' && diag.userId && (
+                  <span className="text-emerald-400">
+                    ✅ Telegram подключён, профиль получен: {diag.name || 'без имени'} (id {diag.userId})
+                    {!currentUser && ' — выполняю вход…'}
                   </span>
                 )}
-                {tgBridge === 'pending' && <span className="text-muted-foreground">Проверяем подключение Telegram… (сборка {BUILD})</span>}
+                {diag.state === 'bridge' && !diag.userId && (
+                  <span className="text-amber-400">
+                    ⚠️ Telegram подключён, но профиль не передан (нет id). Откройте академию именно кнопкой бота,
+                    а не ссылкой; если не поможет — обновите Telegram.
+                  </span>
+                )}
+                {diag.state === 'error' && <span className="text-red-400">❌ Ошибка входа: {diag.message}</span>}
+                {diag.state === 'no' && (
+                  <span className="text-amber-400">
+                    ⚠️ Сайт открылся вне Telegram (в обычном браузере), поэтому автовхода нет.
+                    Обновите Telegram; на Windows установите WebView2 Runtime.
+                  </span>
+                )}
+                {diag.state === 'pending' && <span className="text-muted-foreground">Проверяем подключение Telegram… (сборка {BUILD})</span>}
               </p>
               <Dialog>
                 <DialogTrigger asChild>
