@@ -85,3 +85,36 @@ export async function deleteWorkerTransaction(key: string, id: string): Promise<
   const res = await call(`/api/tx?key=${encodeURIComponent(key)}&id=${encodeURIComponent(id)}`, { method: 'DELETE' })
   if (!res.ok) throw new Error(`API ответил ${res.status}`)
 }
+
+/** Профиль Telegram-пользователя из центрального реестра (KV на воркере). */
+export interface RegisteredTgUser {
+  tgId: string
+  name: string
+  username: string
+  photoUrl: string
+  registeredAt: string
+  lastLoginAt: string
+  verified: boolean
+}
+
+/** Регистрация/обновление профиля при входе через Telegram. Fire-and-forget. */
+export async function registerTelegramUser(tg: Record<string, unknown>): Promise<void> {
+  try {
+    const initData: string | undefined = (window as any).Telegram?.WebApp?.initData || undefined
+    await call('/api/register', { method: 'POST', body: JSON.stringify({ tg, ...(initData ? { initData } : {}) }) })
+  } catch {
+    /* сеть/домен недоступны — регистрация пропускается, локальный вход уже состоялся */
+  }
+}
+
+/** Все зарегистрированные Telegram-пользователи (для админ-панели). [] при недоступности API. */
+export async function fetchRegisteredUsers(): Promise<RegisteredTgUser[]> {
+  try {
+    const res = await call('/api/users')
+    if (!res.ok) return []
+    const data = (await res.json()) as { users?: RegisteredTgUser[] }
+    return data.users ?? []
+  } catch {
+    return []
+  }
+}

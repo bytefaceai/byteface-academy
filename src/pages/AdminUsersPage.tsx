@@ -1,11 +1,12 @@
-import { useState } from 'react'
-import { CalendarPlus, ChevronDown, ChevronUp, Search } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { CalendarPlus, ChevronDown, ChevronUp, Search, Send } from 'lucide-react'
 import { AdminBadge, CabinetLayout, PageHeader } from '@/components/CabinetLayout'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { formatDate, formatDateTime, formatMoney } from '@/data/seed'
 import { useStore } from '@/store/AppStore'
+import { fetchRegisteredUsers, type RegisteredTgUser } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 
@@ -13,11 +14,26 @@ export default function AdminUsersPage() {
   const { state, isSubActive, extendUser } = useStore()
   const [query, setQuery] = useState('')
   const [expanded, setExpanded] = useState<string | null>(null)
+  const [remoteUsers, setRemoteUsers] = useState<RegisteredTgUser[] | null>(null)
+
+  useEffect(() => {
+    let live = true
+    fetchRegisteredUsers().then((u) => { if (live) setRemoteUsers(u) })
+    return () => { live = false }
+  }, [])
 
   const students = state.users
     .filter((u) => u.role === 'student')
     .filter((u) => !query || u.name.toLowerCase().includes(query.toLowerCase()) || u.username.toLowerCase().includes(query.toLowerCase()))
     .sort((a, b) => b.registeredAt.localeCompare(a.registeredAt))
+
+  // Telegram-пользователи из центрального реестра, которых нет в локальной базе устройства
+  const localTgIds = new Set(state.users.map((u) => u.telegramId).filter(Boolean))
+  const remoteOnly = (remoteUsers ?? [])
+    .filter((r) => !localTgIds.has(Number(r.tgId)))
+    .filter((r) => !query || r.name.toLowerCase().includes(query.toLowerCase()) || r.username.toLowerCase().includes(query.toLowerCase()))
+
+  const total = students.length + remoteOnly.length
 
   const give = (userId: string, name: string) => {
     extendUser(userId, 30)
@@ -26,7 +42,13 @@ export default function AdminUsersPage() {
 
   return (
     <CabinetLayout>
-      <PageHeader title="Пользователи" description={`${students.length} учеников зарегистрировано`} action={<AdminBadge />} />
+      <PageHeader
+        title="Пользователи"
+        description={remoteUsers === null
+          ? `${total} учеников зарегистрировано · загружаю центральную базу…`
+          : `${total} учеников зарегистрировано · ${remoteOnly.length} из Telegram (центральная база)`}
+        action={<AdminBadge />}
+      />
 
       <div className="relative mb-4 max-w-sm">
         <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -99,7 +121,41 @@ export default function AdminUsersPage() {
             </div>
           )
         })}
-        {students.length === 0 && <div className="bf-card p-10 text-center text-muted-foreground">Никого не найдено.</div>}
+        {students.length === 0 && remoteOnly.length === 0 && <div className="bf-card p-10 text-center text-muted-foreground">Никого не найдено.</div>}
+
+        {remoteOnly.map((r) => (
+          <div key={`tg-${r.tgId}`} className="bf-card">
+            <div className="p-4 flex items-center gap-4 flex-wrap">
+              <Avatar className="w-10 h-10">
+                {r.photoUrl && <AvatarImage src={r.photoUrl} alt={r.name} />}
+                <AvatarFallback className="bg-primary/15 text-primary font-bold">{r.name.slice(0, 1)}</AvatarFallback>
+              </Avatar>
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold flex items-center gap-2 flex-wrap">
+                  {r.name}
+                  <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-400/10 text-sky-300 px-2.5 py-0.5 text-[11px] font-medium">
+                    <Send className="w-3 h-3" /> Telegram · центральная база
+                  </span>
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  @{r.username || '—'} · id {r.tgId} · регистрация {formatDate(r.registeredAt)}
+                </div>
+              </div>
+              <div className="text-right text-xs text-muted-foreground hidden sm:block">
+                <div>последний вход</div>
+                <div className="tabular-nums">{formatDateTime(r.lastLoginAt)}</div>
+              </div>
+              <span className="rounded-full border px-3 py-1 text-xs font-medium text-muted-foreground border-border bg-transparent">
+                Подписка: управляется после оплаты
+              </span>
+            </div>
+          </div>
+        ))}
+        {remoteUsers !== null && remoteUsers.length === 0 && (
+          <div className="bf-card p-6 text-center text-sm text-muted-foreground">
+            Центральная база Telegram-пользователей пока пуста — профили появятся здесь после первого входа через бота.
+          </div>
+        )}
       </div>
     </CabinetLayout>
   )

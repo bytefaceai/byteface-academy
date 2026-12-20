@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { SEED, iso, now, PRO_PASS_THRESHOLD } from '@/data/seed'
+import { registerTelegramUser } from '@/lib/api'
 import type {
   AppState, Block, BlockPayload, BlockType, Direction, Lesson, Payment, Progress, User,
 } from '@/types'
@@ -139,6 +140,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
       return { ...s, users: [...s.users, nu] }
     })
+    void registerTelegramUser({ ...tg })
   }, [state.users])
 
   const logout = useCallback(() => {
