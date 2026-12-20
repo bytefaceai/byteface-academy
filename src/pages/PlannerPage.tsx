@@ -515,7 +515,7 @@ export default function PlannerPage() {
               </div>
 
               {/* Лента времени с колонкой часов */}
-              <div ref={weekScrollRef} style={{ height: 560 }} className="overflow-y-auto">
+              <div ref={weekScrollRef} style={{ height: 560 }} className="overflow-y-auto [scrollbar-gutter:stable]">
                 <div className="flex pt-2">
                   {/* Колонка часов */}
                   <div className="w-12 shrink-0 relative border-r border-border/60 bg-card">
