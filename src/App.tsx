@@ -38,10 +38,33 @@ function ScrollToTop() {
   return null
 }
 
+interface TgWebAppUser { id: number; first_name?: string; last_name?: string; username?: string; photo_url?: string }
+
+/** Автовход из Telegram Mini App: сайт открыт внутри Telegram кнопкой бота —
+ *  Telegram сам передаёт профиль пользователя, без номера телефона и подтверждений. */
+function TelegramAutoLogin() {
+  const { currentUser, loginWithTelegram } = useStore()
+  useEffect(() => {
+    const w = window as unknown as {
+      Telegram?: { WebApp?: { ready?: () => void; expand?: () => void; initDataUnsafe?: { user?: TgWebAppUser } } }
+    }
+    const webapp = w.Telegram?.WebApp
+    if (!webapp) return
+    webapp.ready?.()
+    webapp.expand?.()
+    const u = webapp.initDataUnsafe?.user
+    if (u && currentUser?.telegramId !== u.id) {
+      loginWithTelegram({ id: u.id, first_name: u.first_name ?? '', last_name: u.last_name, username: u.username, photo_url: u.photo_url })
+    }
+  }, [currentUser, loginWithTelegram])
+  return null
+}
+
 export default function App() {
   return (
     <>
       <ScrollToTop />
+      <TelegramAutoLogin />
       <Snowfall />
       <Routes>
         <Route path="/login" element={<LoginPage />} />

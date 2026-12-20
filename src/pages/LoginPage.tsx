@@ -135,6 +135,11 @@ export default function LoginPage() {
                 Подтягиваем имя, юзернейм и фото из вашего профиля Telegram.
                 Впервые здесь? Аккаунт создастся автоматически после входа.
               </p>
+              <p className="text-xs text-muted-foreground text-center rounded-lg border border-border bg-background/40 px-3 py-2 leading-relaxed">
+                Ещё проще — откройте бота{' '}
+                <a href="https://t.me/Bytefacegg_bot" target="_blank" rel="noreferrer" className="text-primary hover:underline">@Bytefacegg_bot</a>{' '}
+                и нажмите «🎓 Открыть академию»: вход в один клик, без номера телефона.
+              </p>
               <Dialog>
                 <DialogTrigger asChild>
                   <button type="button" className="w-full text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer">
