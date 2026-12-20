@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { CheckCircle2, Flag, Pencil, Plus, Trash2, Trophy } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { AlertTriangle, CalendarClock, CheckCircle2, CircleDashed, Flag, Minus, Pencil, Plus, Trash2, Trophy } from 'lucide-react'
 import { CabinetLayout, PageHeader } from '@/components/CabinetLayout'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -21,6 +21,8 @@ const GOAL_COLORS = [
 
 const UNITS = ['₽', '%', 'кг', 'км', 'часов', 'раз', 'шт', '']
 
+type Status = 'active' | 'done' | 'overdue'
+
 interface Goal {
   id: string
   title: string
@@ -34,6 +36,56 @@ interface Goal {
 function percent(g: Goal) {
   if (!g.target || g.target <= 0) return g.current > 0 ? 100 : 0
   return Math.min(100, Math.round((g.current / g.target) * 100))
+}
+
+function statusOf(g: Goal, todayIso: string): Status {
+  if (percent(g) >= 100) return 'done'
+  if (g.deadline && g.deadline < todayIso) return 'overdue'
+  return 'active'
+}
+
+/** Сколько дней до дедлайна (отрицательное — просрочка). */
+function daysTo(deadline: string | null, todayIso: string): number | null {
+  if (!deadline) return null
+  const [ty, tm, td] = todayIso.split('-').map(Number)
+  const [dy, dm, dd] = deadline.split('-').map(Number)
+  return Math.round((new Date(dy, dm - 1, dd).getTime() - new Date(ty, tm - 1, td).getTime()) / 86400000)
+}
+
+function todayISO(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** Кольцевой индикатор прогресса. */
+function ProgressRing({ p, color, size = 56 }: { p: number; color: string; size?: number }) {
+  const R = 22
+  const C = 2 * Math.PI * R
+  return (
+    <svg width={size} height={size} viewBox="0 0 56 56" className="-rotate-90 shrink-0">
+      <circle cx="28" cy="28" r={R} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="5" />
+      <circle
+        cx="28"
+        cy="28"
+        r={R}
+        fill="none"
+        stroke={color}
+        strokeWidth="5"
+        strokeLinecap="round"
+        strokeDasharray={`${(p / 100) * C} ${C}`}
+        style={{ filter: `drop-shadow(0 0 5px ${color}88)`, transition: 'stroke-dasharray 0.5s' }}
+      />
+      <text x="28" y="32" textAnchor="middle" className="rotate-90" style={{ transformOrigin: '28px 28px' }} fill="currentColor" fontSize="13" fontWeight="800">
+        {p}%
+      </text>
+    </svg>
+  )
+}
+
+const STATUS_BADGE: Record<Status, { label: string; cls: string }> = {
+  active: { label: 'В работе', cls: 'border-cyan-400/40 bg-cyan-400/10 text-cyan-300' },
+  done: { label: 'Выполнена', cls: 'border-emerald-400/40 bg-emerald-400/10 text-emerald-300' },
+  overdue: { label: 'Просрочена', cls: 'border-red-400/40 bg-red-400/10 text-red-300' },
 }
 
 function GoalDialog({ initial, onClose }: { initial: Goal | null; onClose: (g: Goal | null) => void }) {
@@ -111,7 +163,7 @@ function GoalDialog({ initial, onClose }: { initial: Goal | null; onClose: (g: G
             </div>
           </div>
           <p className="text-[11px] text-muted-foreground leading-relaxed">
-            Без числовой цели цель станет галочкой «выполнено / не выполнено».
+            Без числовой цели цель станет галочкой «выполнено / не выполнено». Дедлайн подсвечивается, когда время поджимает.
           </p>
         </div>
         <DialogFooter>
@@ -123,9 +175,14 @@ function GoalDialog({ initial, onClose }: { initial: Goal | null; onClose: (g: G
   )
 }
 
+type Filter = 'all' | Status
+
 export default function GoalsPage() {
   const [goals, setGoals] = useLocalState<Goal[]>('bfa-goals-v1', [])
   const [dialog, setDialog] = useState<Goal | null | 'new'>(null)
+  const [filter, setFilter] = useState<Filter>('all')
+
+  const tIso = todayISO()
 
   const saveGoal = (g: Goal | null) => {
     if (g) setGoals((prev) => (prev.some((x) => x.id === g.id) ? prev.map((x) => (x.id === g.id ? g : x)) : [...prev, g]))
@@ -137,13 +194,35 @@ export default function GoalsPage() {
 
   const remove = (id: string) => setGoals((prev) => prev.filter((g) => g.id !== id))
 
-  const done = goals.filter((g) => percent(g) >= 100).length
+  // сортировка: просроченные первыми, потом по дедлайну, выполненные в конец
+  const sorted = useMemo(() => {
+    return [...goals].sort((a, b) => {
+      const sa = statusOf(a, tIso)
+      const sb = statusOf(b, tIso)
+      const rank = (s: Status) => (s === 'overdue' ? 0 : s === 'active' ? 1 : 2)
+      if (rank(sa) !== rank(sb)) return rank(sa) - rank(sb)
+      return (a.deadline ?? '9999') < (b.deadline ?? '9999') ? -1 : 1
+    })
+  }, [goals, tIso])
+
+  const filtered = filter === 'all' ? sorted : sorted.filter((g) => statusOf(g, tIso) === filter)
+
+  const doneCount = goals.filter((g) => statusOf(g, tIso) === 'done').length
+  const overdueCount = goals.filter((g) => statusOf(g, tIso) === 'overdue').length
+  const avgPercent = goals.length ? Math.round(goals.reduce((s, g) => s + percent(g), 0) / goals.length) : 0
+
+  const counts: Record<Filter, number> = {
+    all: goals.length,
+    active: goals.length - doneCount - overdueCount,
+    done: doneCount,
+    overdue: overdueCount,
+  }
 
   return (
     <CabinetLayout>
       <PageHeader
         title="Цели на год"
-        description="Ставьте крупные цели на год и отмечайте прогресс — проценты считаются сами"
+        description="Ставьте крупные цели, отслеживайте прогресс и дедлайны — статусы считаются автоматически"
         action={
           <Button onClick={() => setDialog('new')}>
             <Plus className="w-4 h-4" /> Новая цель
@@ -152,10 +231,53 @@ export default function GoalsPage() {
       />
 
       {goals.length > 0 && (
-        <div className="flex items-center gap-2 mb-5 text-sm text-muted-foreground">
-          <Trophy className="w-4 h-4 text-amber-400" />
-          Выполнено <span className="text-foreground font-semibold">{done}</span> из <span className="text-foreground font-semibold">{goals.length}</span>
-        </div>
+        <>
+          {/* Сводка года */}
+          <div className="bf-card px-5 py-4 mb-5 flex items-center gap-5 flex-wrap">
+            <div className="flex items-center gap-3">
+              <ProgressRing p={avgPercent} color="#a78bfa" size={64} />
+              <div>
+                <div className="font-display font-bold text-lg leading-tight">Год на {avgPercent}%</div>
+                <div className="text-xs text-muted-foreground">средний прогресс по целям</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-5 ml-auto flex-wrap text-sm">
+              <span className="inline-flex items-center gap-1.5">
+                <CircleDashed className="w-4 h-4 text-cyan-300" />
+                В работе <b>{counts.active}</b>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Trophy className="w-4 h-4 text-amber-400" />
+                Выполнено <b>{doneCount}</b> из <b>{goals.length}</b>
+              </span>
+              {overdueCount > 0 && (
+                <span className="inline-flex items-center gap-1.5 text-red-300">
+                  <AlertTriangle className="w-4 h-4" />
+                  Просрочено <b>{overdueCount}</b>
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Фильтры */}
+          <div className="flex gap-2 mb-5 flex-wrap">
+            {([['all', 'Все'], ['active', 'В работе'], ['done', 'Выполненные'], ['overdue', 'Просроченные']] as Array<[Filter, string]>).map(([f, label]) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setFilter(f)}
+                className={cn(
+                  'rounded-full border px-3.5 py-1.5 text-sm font-medium transition-all cursor-pointer',
+                  filter === f
+                    ? 'border-primary/50 bg-primary/15 text-primary shadow-[0_0_14px_-4px_hsl(272,90%,60%/0.6)]'
+                    : 'border-border text-muted-foreground hover:text-foreground hover:border-muted-foreground/40',
+                )}
+              >
+                {label} <span className="opacity-60 tabular-nums">{counts[f]}</span>
+              </button>
+            ))}
+          </div>
+        </>
       )}
 
       {goals.length === 0 ? (
@@ -167,36 +289,45 @@ export default function GoalsPage() {
           </p>
           <Button onClick={() => setDialog('new')}><Plus className="w-4 h-4" /> Создать цель</Button>
         </div>
+      ) : filtered.length === 0 ? (
+        <div className="bf-card p-8 text-center text-sm text-muted-foreground">В этой категории целей нет.</div>
       ) : (
         <div className="grid sm:grid-cols-2 gap-4">
-          {goals.map((g) => {
+          {filtered.map((g) => {
             const p = percent(g)
             const finished = p >= 100
+            const status = statusOf(g, tIso)
+            const dt = daysTo(g.deadline, tIso)
+            const urgent = status === 'active' && dt !== null && dt <= 7
+            const step = g.target ? Math.max(1, Math.round(g.target / 20)) : 1
             return (
               <div key={g.id} className="bf-card bf-card-hover p-5">
                 <div className="flex items-start gap-3">
-                  <span
-                    className="w-10 h-10 rounded-xl flex items-center justify-center border shrink-0"
-                    style={{
-                      color: g.color,
-                      borderColor: `${g.color}33`,
-                      background: `linear-gradient(160deg, ${g.color}2e, ${g.color}0a)`,
-                      boxShadow: `0 4px 16px -6px ${g.color}66`,
-                    }}
-                  >
-                    {finished ? <CheckCircle2 className="w-5 h-5" /> : <Flag className="w-5 h-5" />}
-                  </span>
+                  <ProgressRing p={p} color={g.color} />
                   <div className="min-w-0 flex-1">
-                    <div className={cn('font-semibold truncate', finished && 'line-through opacity-70')}>{g.title}</div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">
-                      {g.deadline ? `до ${formatDayLong(new Date(g.deadline + 'T00:00:00'))}` : 'без дедлайна'}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <div className={cn('font-semibold truncate', finished && 'line-through opacity-70')}>{g.title}</div>
+                      <span className={cn('rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide', STATUS_BADGE[status].cls)}>
+                        {STATUS_BADGE[status].label}
+                      </span>
+                    </div>
+                    <div className={cn('text-[11px] mt-1 flex items-center gap-1.5 flex-wrap', dt !== null && (status === 'overdue' ? 'text-red-300' : urgent ? 'text-amber-300' : 'text-muted-foreground'))}>
+                      <CalendarClock className="w-3 h-3" />
+                      {g.deadline ? (
+                        <>
+                          до {formatDayLong(new Date(g.deadline + 'T00:00:00'))}
+                          {dt !== null && dt > 0 && ` · осталось ${dt} дн.`}
+                          {dt === 0 && ' · дедлайн сегодня!'}
+                          {dt !== null && dt < 0 && ` · просрочена на ${-dt} дн.`}
+                        </>
+                      ) : 'без дедлайна'}
                       {g.target ? ` · цель ${g.target.toLocaleString('ru-RU')} ${g.unit}` : ''}
                     </div>
                   </div>
-                  <button type="button" aria-label="Редактировать цель" onClick={() => setDialog(g)} className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer p-1">
+                  <button type="button" aria-label="Редактировать цель" onClick={() => setDialog(g)} className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer p-1 shrink-0">
                     <Pencil className="w-3.5 h-3.5" />
                   </button>
-                  <button type="button" aria-label="Удалить цель" onClick={() => remove(g.id)} className="text-muted-foreground hover:text-destructive transition-colors cursor-pointer p-1">
+                  <button type="button" aria-label="Удалить цель" onClick={() => remove(g.id)} className="text-muted-foreground hover:text-destructive transition-colors cursor-pointer p-1 shrink-0">
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -220,6 +351,14 @@ export default function GoalsPage() {
                 {/* Управление прогрессом */}
                 {g.target ? (
                   <div className="mt-4 flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label="Уменьшить прогресс"
+                      onClick={() => patch(g.id, { current: Math.max(0, g.current - step) })}
+                      className="w-8 h-8 rounded-lg border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:border-muted-foreground/50 transition-colors cursor-pointer shrink-0"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
                     <input
                       type="range"
                       min={0}
@@ -229,6 +368,15 @@ export default function GoalsPage() {
                       aria-label={`Прогресс: ${g.title}`}
                       className="flex-1 accent-[hsl(272,90%,66%)] cursor-pointer"
                     />
+                    <button
+                      type="button"
+                      aria-label="Увеличить прогресс"
+                      onClick={() => patch(g.id, { current: Math.min(g.target, g.current + step) })}
+                      className="w-8 h-8 rounded-lg border flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                      style={{ color: g.color, borderColor: `${g.color}55` }}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
                     <Input
                       type="number"
                       min={0}
