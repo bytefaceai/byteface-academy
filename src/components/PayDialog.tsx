@@ -72,12 +72,12 @@ export function PayDialog({ userId, payUrl, trigger }: { userId: string; payUrl?
           <>
             <DialogHeader>
               <DialogTitle>Оплата подписки Lite</DialogTitle>
-              <DialogDescription>1 000 ₽ за 30 дней доступа ко всем 10 направлениям</DialogDescription>
+              <DialogDescription>100 ₽ за 30 дней доступа ко всем 10 направлениям</DialogDescription>
             </DialogHeader>
             <div className="space-y-4 pt-2">
               <div className="bf-card p-4 text-sm space-y-2">
                 <div className="flex justify-between"><span className="text-muted-foreground">Тариф</span><span className="font-medium">Lite, 30 дней</span></div>
-                <div className="flex justify-between"><span className="text-muted-foreground">К оплате</span><span className="font-bold">1 000 ₽</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">К оплате</span><span className="font-bold">100 ₽</span></div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Провайдер</span>
                   <span className="font-medium">{payUrl ? 'Tribute' : 'Демо-эквайринг'}</span>
@@ -91,11 +91,11 @@ export function PayDialog({ userId, payUrl, trigger }: { userId: string; payUrl?
               </p>
               {payUrl ? (
                 <Button className="w-full" size="lg" onClick={goToTribute}>
-                  <ExternalLink className="w-4 h-4" /> Оплатить 1 000 ₽ через Tribute
+                  <ExternalLink className="w-4 h-4" /> Оплатить 100 ₽ через Tribute
                 </Button>
               ) : (
                 <Button className="w-full" size="lg" onClick={startDemoPayment}>
-                  <Send className="w-4 h-4" /> Оплатить 1 000 ₽
+                  <Send className="w-4 h-4" /> Оплатить 100 ₽
                 </Button>
               )}
             </div>

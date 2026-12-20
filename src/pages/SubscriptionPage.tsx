@@ -68,7 +68,7 @@ export default function SubscriptionPage() {
             )}
           </div>
 
-          <div className="text-3xl font-bold">1 000 ₽ <span className="text-base font-medium text-muted-foreground">/ 30 дней</span></div>
+          <div className="text-3xl font-bold">100 ₽ <span className="text-base font-medium text-muted-foreground">/ 30 дней</span></div>
 
           {sub ? (
             <dl className="text-sm space-y-2.5">
@@ -98,7 +98,7 @@ export default function SubscriptionPage() {
               payUrl={links.lite?.tg || links.lite?.web}
               trigger={
                 <Button className="w-full" size="lg">
-                  <CreditCard className="w-4 h-4" /> Оформить за 1 000 ₽
+                  <CreditCard className="w-4 h-4" /> Оформить за 100 ₽
                 </Button>
               }
             />
