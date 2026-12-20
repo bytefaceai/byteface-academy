@@ -72,7 +72,7 @@ const WEEK_TEMPLATES: Array<{
   defStart: string
   defEnd: string
 }> = [
-  { id: 'work', title: 'Рабочий график', desc: 'Пн–Пт · 09:00–18:00', color: '#a78bfa', defDays: [0, 1, 2, 3, 4], defStart: '09:00', defEnd: '18:00' },
+  { id: 'work', title: 'Рабочий график', desc: 'Пн–Пт · дневные или ночные смены', color: '#a78bfa', defDays: [0, 1, 2, 3, 4], defStart: '09:00', defEnd: '18:00' },
   { id: 'gym', title: 'Спортзал', desc: 'Пн, Ср, Пт · 19:00–20:30', color: '#22d3ee', defDays: [1, 3, 5], defStart: '19:00', defEnd: '20:30' },
   { id: 'shop', title: 'Поход в магазин', desc: 'Сб · 11:00–12:30', color: '#fbbf24', defDays: [6], defStart: '11:00', defEnd: '12:30' },
   { id: 'english', title: 'Английский', desc: 'Вт, Чт · 20:00–21:00', color: '#f472b6', defDays: [2, 4], defStart: '20:00', defEnd: '21:00' },
@@ -85,12 +85,19 @@ interface TemplateCfg {
   days: number[]
   start: string
   end: string
+  mode?: 'day' | 'night'
+}
+
+/** Событие «через ночь»: конец раньше или равен началу — заканчивается следующим днём. */
+function isOvernight(e: PlannedEvent): boolean {
+  return !!e.start && !!e.end && toMin(e.end)! <= toMin(e.start)!
 }
 
 /** Линейка одного дня с событиями-блоками (стиль Apple Calendar). */
 function DayTimeline({
   date,
   events,
+  spill,
   compact,
   onPick,
   onUpdate,
@@ -98,6 +105,8 @@ function DayTimeline({
 }: {
   date: Date
   events: PlannedEvent[]
+  /** События вчерашнего дня: ночные смены «дотягиваются» в это утро. */
+  spill?: PlannedEvent[]
   compact?: boolean
   onPick?: (iso: string, start: string) => void
   onUpdate?: (id: string, patch: Partial<PlannedEvent>) => void
@@ -106,7 +115,7 @@ function DayTimeline({
   const [drag, setDrag] = useState<DragPreview | null>(null)
 
   const startDrag = (ev: ReactPointerEvent, e: PlannedEvent, mode: 'move' | 'resize') => {
-    if (!onUpdate) return
+    if (!onUpdate || isOvernight(e)) return
     ev.preventDefault()
     ev.stopPropagation()
     const startY = ev.clientY
@@ -145,13 +154,18 @@ function DayTimeline({
   const showNow = isToday && nowMin >= DAY_START && nowMin <= DAY_END
 
   const allDay = events.filter((e) => !e.start)
-  const timed = events
-    .filter((e) => e.start)
-    .map((e) => {
+  const timed = [
+    ...events.filter((e) => e.start).map((e) => ({ e, spillOver: false })),
+    ...(spill ?? []).filter((e) => e.start && isOvernight(e)).map((e) => ({ e, spillOver: true })),
+  ]
+    .map(({ e, spillOver }) => {
       const s = toMin(e.start)!
       const en = toMin(e.end) ?? s + 60
+      const overnight = isOvernight(e)
       const dv = drag && drag.id === e.id ? drag : null
-      return { e, s: dv ? dv.start : Math.max(s, DAY_START), en: dv ? dv.end : Math.min(en, DAY_END), dragging: !!dv }
+      const from = spillOver ? DAY_START : Math.max(s, DAY_START)
+      const to = dv ? dv.end : overnight ? (spillOver ? Math.min(en, DAY_END) : DAY_END) : Math.min(en, DAY_END)
+      return { e, s: from, en: Math.max(to, from + 30), dragging: !!dv, overnight, spillOver }
     })
     .sort((a, b) => a.s - b.s)
 
@@ -232,17 +246,19 @@ function DayTimeline({
           />
         )}
         {/* Блоки событий */}
-        {placed.map(({ e, s, en, col, cols, dragging }) => {
+        {placed.map(({ e, s, en, col, cols, dragging, overnight, spillOver }) => {
           const top = ((s - DAY_START) / 60) * HOUR_PX
           const hPx = Math.max(((en - s) / 60) * HOUR_PX, 20)
           return (
             <div
               key={e.id}
-              title={`${e.title} · ${timeLabel(e)}${onUpdate ? ' · перетащите, чтобы изменить' : ''}`}
+              title={`${e.title} · ${overnight ? `${e.start} → ${e.end} (следующий день)` : timeLabel(e)}${onUpdate && !overnight ? ' · перетащите, чтобы изменить' : ''}`}
               onPointerDown={(ev) => startDrag(ev, e, 'move')}
               className={cn(
                 'absolute rounded-md px-1.5 py-0.5 overflow-hidden border-l-[3px] text-[#0b0614] bg-opacity-95 select-none',
-                onUpdate && 'cursor-grab active:cursor-grabbing',
+                onUpdate && !overnight && 'cursor-grab active:cursor-grabbing',
+                overnight && !dragging && 'bg-opacity-80',
+                spillOver && 'border-dashed',
               )}
               style={{
                 top,
@@ -257,9 +273,13 @@ function DayTimeline({
               }}
             >
               <div className={cn('font-semibold leading-tight truncate', hPx < 34 ? 'text-[10px]' : 'text-[11px]')}>{e.title}</div>
-              {hPx >= 42 && <div className="text-[10px] leading-tight opacity-80 tabular-nums">{timeLabel(e)}</div>}
+              {hPx >= 42 && (
+                <div className="text-[10px] leading-tight opacity-80 tabular-nums">
+                  {overnight ? (spillOver ? `→ ${e.end}` : `${e.start} →`) : timeLabel(e)}
+                </div>
+              )}
               {/* Ручка растягивания */}
-              {onUpdate && hPx >= 24 && (
+              {onUpdate && !overnight && hPx >= 24 && (
                 <div
                   onPointerDown={(ev) => startDrag(ev, e, 'resize')}
                   className="absolute bottom-0 left-1 right-1 h-2 cursor-ns-resize rounded-full hover:bg-black/25 transition-colors"
@@ -346,13 +366,15 @@ export default function PlannerPage() {
     const fresh: PlannedEvent[] = []
     for (const t of WEEK_TEMPLATES.filter((x) => picked.includes(x.id))) {
       const c = cfg[t.id] ?? { days: t.defDays, start: t.defStart, end: t.defEnd }
+      const night = t.id === 'work' && c.mode === 'night'
+      const title = t.id === 'work' ? (night ? 'Ночная смена' : 'Работа') : t.title
       for (const i of [...c.days].sort((a, b) => a - b)) {
         const ev: PlannedEvent = {
           id: genId('evt'),
-          title: t.title,
+          title,
           date: d(i),
-          start: t.allDay ? null : c.start || null,
-          end: t.allDay ? null : c.end || null,
+          start: t.allDay ? null : night ? '21:00' : c.start || null,
+          end: t.allDay ? null : night ? '09:00' : c.end || null,
           color: t.color,
         }
         if (!events.some((x) => x.title === ev.title && x.date === ev.date && x.start === ev.start)) fresh.push(ev)
@@ -609,7 +631,7 @@ export default function PlannerPage() {
                     {weekDays.map((d) => (
                       <div key={dayISO(d)} className={cn('border-l border-border/40 first:border-l-0', sameDay(d, selected) && 'bg-primary/[0.045]')}>
                         <div className="px-1">
-                          <DayTimeline date={d} events={eventsOfDay(dayISO(d))} compact onPick={quickAdd} onUpdate={updateEvent} showAllDay={false} />
+                          <DayTimeline date={d} events={eventsOfDay(dayISO(d))} spill={eventsOfDay(dayISO(addDays(d, -1)))} compact onPick={quickAdd} onUpdate={updateEvent} showAllDay={false} />
                         </div>
                       </div>
                     ))}
@@ -703,6 +725,34 @@ export default function PlannerPage() {
                           )
                         })}
                       </div>
+                      {t.id === 'work' && (
+                        <div className="flex rounded-lg border border-border overflow-hidden w-fit">
+                          {([['day', 'Дневные'], ['night', 'Ночные']] as Array<['day' | 'night', string]>).map(([m, label]) => (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() =>
+                                patchCfg(t.id, {
+                                  mode: m,
+                                  start: m === 'night' ? '21:00' : '09:00',
+                                  end: m === 'night' ? '09:00' : '18:00',
+                                })
+                              }
+                              className={cn(
+                                'px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer',
+                                (c.mode ?? 'day') === m ? 'bg-primary/25 text-primary' : 'text-muted-foreground hover:text-foreground',
+                              )}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {t.id === 'work' && c.mode === 'night' && (
+                        <div className="text-[11px] text-indigo-300/90">
+                          Ночная смена: начало в 21:00, конец в 09:00 следующего дня.
+                        </div>
+                      )}
                       {t.allDay ? (
                         <div className="text-[11px] text-muted-foreground">Событие на весь день — время не нужно.</div>
                       ) : (
@@ -720,7 +770,7 @@ export default function PlannerPage() {
                       <div className="text-[11px] text-muted-foreground">
                         {t.allDay
                           ? `${c.days.length ? WD.filter((_, i) => c.days.includes(i)).join(', ') : 'дни не выбраны'} · весь день`
-                          : `${c.days.length ? WD.filter((_, i) => c.days.includes(i)).join(', ') : 'дни не выбраны'} · ${c.start || '—'}–${c.end || '—'}`}
+                          : `${c.days.length ? WD.filter((_, i) => c.days.includes(i)).join(', ') : 'дни не выбраны'} · ${c.start || '—'}–${c.end || '—'}${t.id === 'work' && c.mode === 'night' ? ' · ночь (до 09:00 следующего дня)' : ''}`}
                       </div>
                     </div>
                   )}
