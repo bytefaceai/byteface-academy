@@ -292,9 +292,11 @@ export function VoiceAgent() {
     if (!Number.isFinite(amount) || amount <= 0) return
     const cat = window.prompt('Категория:', t.category)
     if (cat === null) return
+    const note = window.prompt('Комментарий (можно пусто):', t.note || '')
+    if (note === null) return
     setActions({
       ...actions,
-      tx: actions.tx.map((x, j) => (j === i ? { ...x, t: { ...x.t, amount, category: cat.trim().slice(0, 40) || t.category } } : x)),
+      tx: actions.tx.map((x, j) => (j === i ? { ...x, t: { ...x.t, amount, category: cat.trim().slice(0, 40) || t.category, note: note.trim().slice(0, 120) } } : x)),
     })
   }
 
@@ -593,6 +595,7 @@ export function VoiceAgent() {
                               {a.t.type === 'income' ? '+' : '−'}{fmtMoney(a.t.amount)} ₽
                             </span>
                             <span className="text-sm truncate">{a.t.category}</span>
+                            {a.t.note && <span className="text-[11px] text-muted-foreground italic truncate max-w-[140px]" title={a.t.note}>· {a.t.note}</span>}
                             <Pencil className="w-3 h-3 text-muted-foreground shrink-0" />
                           </button>
                           <span className="text-[11px] text-muted-foreground shrink-0 ml-auto">{fmtDate(a.t.date)}</span>
