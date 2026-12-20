@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { AlarmClock, CalendarDays, ChevronLeft, ChevronRight, Clock, Plus, Trash2 } from 'lucide-react'
 import { CabinetLayout, PageHeader } from '@/components/CabinetLayout'
 import { Button } from '@/components/ui/button'
@@ -49,18 +49,69 @@ const DAY_END = 24 * 60 // 24:00
 const HOUR_PX = 52
 const TIMELINE_H = ((DAY_END - DAY_START) / 60) * HOUR_PX
 
+/** "HH:MM" из минут суток. */
+function minToHHMM(min: number): string {
+  return `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`
+}
+
+interface DragPreview {
+  id: string
+  start: number
+  end: number
+}
+
 /** Линейка одного дня с событиями-блоками (стиль Apple Calendar). */
 function DayTimeline({
   date,
   events,
   compact,
   onPick,
+  onUpdate,
+  showAllDay = true,
 }: {
   date: Date
   events: PlannedEvent[]
   compact?: boolean
   onPick?: (iso: string, start: string) => void
+  onUpdate?: (id: string, patch: Partial<PlannedEvent>) => void
+  showAllDay?: boolean
 }) {
+  const [drag, setDrag] = useState<DragPreview | null>(null)
+
+  const startDrag = (ev: ReactPointerEvent, e: PlannedEvent, mode: 'move' | 'resize') => {
+    if (!onUpdate) return
+    ev.preventDefault()
+    ev.stopPropagation()
+    const startY = ev.clientY
+    const s0 = toMin(e.start)!
+    const e0 = toMin(e.end) ?? s0 + 60
+    const calc = (clientY: number) => Math.round(((clientY - startY) / HOUR_PX) * 60 / 15) * 15
+    const move = (ev2: PointerEvent) => {
+      const dMin = calc(ev2.clientY)
+      if (mode === 'move') {
+        const ns = Math.min(Math.max(s0 + dMin, DAY_START), DAY_END - 30)
+        setDrag({ id: e.id, start: ns, end: e0 + (ns - s0) })
+      } else {
+        setDrag({ id: e.id, start: s0, end: Math.min(Math.max(e0 + dMin, s0 + 30), DAY_END) })
+      }
+    }
+    const up = (ev2: PointerEvent) => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      const dMin = calc(ev2.clientY)
+      if (mode === 'move') {
+        const ns = Math.min(Math.max(s0 + dMin, DAY_START), DAY_END - 30)
+        onUpdate(e.id, { start: minToHHMM(ns), end: minToHHMM(e0 + (ns - s0)) })
+      } else {
+        const ne = Math.min(Math.max(e0 + dMin, s0 + 30), DAY_END)
+        onUpdate(e.id, { end: minToHHMM(ne) })
+      }
+      setDrag(null)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
   const now = new Date()
   const isToday = sameDay(date, now)
   const nowMin = now.getHours() * 60 + now.getMinutes()
@@ -69,7 +120,12 @@ function DayTimeline({
   const allDay = events.filter((e) => !e.start)
   const timed = events
     .filter((e) => e.start)
-    .map((e) => ({ e, s: Math.max(toMin(e.start)!, DAY_START), en: Math.min(toMin(e.end) ?? toMin(e.start)! + 60, DAY_END) }))
+    .map((e) => {
+      const s = toMin(e.start)!
+      const en = toMin(e.end) ?? s + 60
+      const dv = drag && drag.id === e.id ? drag : null
+      return { e, s: dv ? dv.start : Math.max(s, DAY_START), en: dv ? dv.end : Math.min(en, DAY_END), dragging: !!dv }
+    })
     .sort((a, b) => a.s - b.s)
 
   // раскладка пересекающихся: простая разбивка на колонки
@@ -110,7 +166,7 @@ function DayTimeline({
   return (
     <div className={cn('flex flex-col h-full', compact && 'min-w-[110px]')}>
       {/* События на весь день */}
-      {allDay.length > 0 && (
+      {showAllDay && allDay.length > 0 && (
         <div className="space-y-0.5 pb-1">
           {allDay.map((e) => (
             <div key={e.id} className="truncate rounded px-1 py-px text-[10px] font-medium" style={{ background: `${e.color}33`, color: e.color, borderLeft: `2px solid ${e.color}` }} title={`${e.title} · весь день`}>
@@ -149,14 +205,18 @@ function DayTimeline({
           />
         )}
         {/* Блоки событий */}
-        {placed.map(({ e, s, en, col, cols }) => {
+        {placed.map(({ e, s, en, col, cols, dragging }) => {
           const top = ((s - DAY_START) / 60) * HOUR_PX
           const hPx = Math.max(((en - s) / 60) * HOUR_PX, 20)
           return (
             <div
               key={e.id}
-              title={`${e.title} · ${timeLabel(e)}`}
-              className="absolute rounded-md px-1.5 py-0.5 overflow-hidden border-l-[3px] text-[#0b0614] bg-opacity-95"
+              title={`${e.title} · ${timeLabel(e)}${onUpdate ? ' · перетащите, чтобы изменить' : ''}`}
+              onPointerDown={(ev) => startDrag(ev, e, 'move')}
+              className={cn(
+                'absolute rounded-md px-1.5 py-0.5 overflow-hidden border-l-[3px] text-[#0b0614] bg-opacity-95 select-none',
+                onUpdate && 'cursor-grab active:cursor-grabbing',
+              )}
               style={{
                 top,
                 height: hPx,
@@ -164,12 +224,20 @@ function DayTimeline({
                 width: `calc(${100 / cols}% - 4px)`,
                 background: e.color,
                 borderColor: e.color,
-                boxShadow: `0 2px 10px ${e.color}44`,
-                zIndex: 2,
+                boxShadow: dragging ? `0 8px 24px ${e.color}88` : `0 2px 10px ${e.color}44`,
+                zIndex: dragging ? 5 : 2,
+                touchAction: 'none',
               }}
             >
               <div className={cn('font-semibold leading-tight truncate', hPx < 34 ? 'text-[10px]' : 'text-[11px]')}>{e.title}</div>
               {hPx >= 42 && <div className="text-[10px] leading-tight opacity-80 tabular-nums">{timeLabel(e)}</div>}
+              {/* Ручка растягивания */}
+              {onUpdate && hPx >= 24 && (
+                <div
+                  onPointerDown={(ev) => startDrag(ev, e, 'resize')}
+                  className="absolute bottom-0 left-1 right-1 h-2 cursor-ns-resize rounded-full hover:bg-black/25 transition-colors"
+                />
+              )}
             </div>
           )
         })}
@@ -227,6 +295,8 @@ export default function PlannerPage() {
   }
 
   const removeEvent = (id: string) => setEvents((prev) => prev.filter((e) => e.id !== id))
+  const updateEvent = (id: string, patch: Partial<PlannedEvent>) =>
+    setEvents((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)))
 
   const selEvents = eventsOfDay(selectedISO)
   const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
@@ -392,8 +462,10 @@ export default function PlannerPage() {
         <div className="grid lg:grid-cols-[2.4fr_1fr] gap-6 items-start">
           {/* Неделя: 7 колонок с лентой времени */}
           <div className="bf-card overflow-x-auto">
-            <div className="min-w-[700px]">
-              <div className="grid grid-cols-7 border-b border-border/60 bg-card z-10">
+            <div className="min-w-[760px]">
+              {/* Шапка дней (с пустой ячейкой под колонку часов) */}
+              <div className="grid grid-cols-[3rem_repeat(7,minmax(0,1fr))] border-b border-border/60 bg-card z-10">
+                <div />
                 {weekDays.map((d) => {
                   const isToday = sameDay(d, today)
                   const isSel = sameDay(d, selected)
@@ -422,20 +494,59 @@ export default function PlannerPage() {
                   )
                 })}
               </div>
-              <div ref={weekScrollRef} style={{ height: 560 }} className="overflow-y-auto">
-                <div className="grid grid-cols-7 relative">
-                  {weekDays.map((d) => (
-                    <div key={dayISO(d)} className={cn('border-l border-border/40 first:border-l-0', sameDay(d, selected) && 'bg-primary/[0.045]')}>
-                      <div className="pl-1 pr-1 pt-2">
-                        <DayTimeline date={d} events={eventsOfDay(dayISO(d))} compact onPick={quickAdd} />
-                      </div>
+
+              {/* События «весь день» */}
+              <div className="grid grid-cols-[3rem_repeat(7,minmax(0,1fr))] border-b border-border/60">
+                <div className="flex items-end justify-center pb-1">
+                  <span className="text-[8px] uppercase tracking-wide text-muted-foreground/70 leading-none [writing-mode:vertical-rl]">весь день</span>
+                </div>
+                {weekDays.map((d) => {
+                  const ad = eventsOfDay(dayISO(d)).filter((e) => !e.start)
+                  return (
+                    <div key={dayISO(d)} className={cn('min-h-[24px] px-1 py-0.5 space-y-0.5 border-l border-border/40 first:border-l-0', sameDay(d, selected) && 'bg-primary/[0.045]')}>
+                      {ad.map((e) => (
+                        <div key={e.id} className="truncate rounded px-1 py-px text-[10px] font-medium" style={{ background: `${e.color}33`, color: e.color, borderLeft: `2px solid ${e.color}` }} title={`${e.title} · весь день`}>
+                          {e.title}
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  )
+                })}
+              </div>
+
+              {/* Лента времени с колонкой часов */}
+              <div ref={weekScrollRef} style={{ height: 560 }} className="overflow-y-auto">
+                <div className="flex pt-2">
+                  {/* Колонка часов */}
+                  <div className="w-12 shrink-0 relative border-r border-border/60 bg-card">
+                    {Array.from({ length: (DAY_END - DAY_START) / 120 }, (_, i) => DAY_START / 60 + i * 2).map((h) => (
+                      <span
+                        key={h}
+                        className="absolute right-1.5 -translate-y-1/2 text-[10px] tabular-nums text-muted-foreground"
+                        style={{ top: (h - DAY_START / 60) * HOUR_PX }}
+                      >
+                        {String(h).padStart(2, '0')}:00
+                      </span>
+                    ))}
+                    <span className="absolute right-1.5 -translate-y-1/2 text-[10px] tabular-nums text-muted-foreground" style={{ top: TIMELINE_H }}>
+                      24:00
+                    </span>
+                  </div>
+                  {/* Дни */}
+                  <div className="grid grid-cols-7 flex-1 relative">
+                    {weekDays.map((d) => (
+                      <div key={dayISO(d)} className={cn('border-l border-border/40 first:border-l-0', sameDay(d, selected) && 'bg-primary/[0.045]')}>
+                        <div className="px-1">
+                          <DayTimeline date={d} events={eventsOfDay(dayISO(d))} compact onPick={quickAdd} onUpdate={updateEvent} showAllDay={false} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
             <div className="border-t border-border/60 px-4 py-2 text-[11px] text-muted-foreground">
-              Лента с {String(DAY_START / 60).padStart(2, '0')}:00 до 24:00 · кликните по времени, чтобы создать событие
+              Лента с {String(DAY_START / 60).padStart(2, '0')}:00 до 24:00 · клик по пустому месту — создать событие · перетаскивайте блок, нижний край — растянуть
             </div>
           </div>
 
