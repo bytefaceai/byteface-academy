@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { ArrowRight, BookOpen, CalendarDays, Check, Flame, Flag, Sparkles, Star, Target, Zap } from 'lucide-react'
 import { CabinetLayout } from '@/components/CabinetLayout'
@@ -8,7 +8,7 @@ import { dayISO, formatDayLong, weekdayShort } from '@/lib/dates'
 import { useStore } from '@/store/AppStore'
 import { cn } from '@/lib/utils'
 
-function useJSON<T>(key: string, fallback: T): [T, (v: T) => void] {
+function useJSON<T>(key: string, fallback: T): [T, (v: T | ((prev: T) => T)) => void] {
   const [val, setVal] = useState<T>(() => {
     try {
       const raw = localStorage.getItem(key)
@@ -17,10 +17,25 @@ function useJSON<T>(key: string, fallback: T): [T, (v: T) => void] {
       return fallback
     }
   })
-  const set = (v: T) => {
-    setVal(v)
+  const ref = useRef(val)
+  // синхронизация между вкладками: изменения из другой вкладки подхватываются сразу
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== key || e.newValue == null) return
+      try {
+        ref.current = JSON.parse(e.newValue) as T
+        setVal(ref.current)
+      } catch { /* ignore */ }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [key])
+  const set = (v: T | ((prev: T) => T)) => {
+    const next = typeof v === 'function' ? (v as (prev: T) => T)(ref.current) : v
+    ref.current = next
+    setVal(next)
     try {
-      localStorage.setItem(key, JSON.stringify(v))
+      localStorage.setItem(key, JSON.stringify(next))
     } catch {
       /* ignore */
     }
