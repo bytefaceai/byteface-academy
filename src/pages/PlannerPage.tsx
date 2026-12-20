@@ -86,6 +86,8 @@ interface TemplateCfg {
   start: string
   end: string
   mode?: 'day' | 'night'
+  /** выбранные числа месяца (режим «на месяц») */
+  monthDays?: number[]
 }
 
 /** Событие «через ночь»: конец раньше или равен началу — заканчивается следующим днём. */
@@ -311,6 +313,7 @@ export default function PlannerPage() {
   const [end, setEnd] = useState('')
   const [color, setColor] = useState(EVENT_COLORS[0].value)
   const [planOpen, setPlanOpen] = useState(false)
+  const [period, setPeriod] = useState<'week' | 'month'>('week')
   const [picked, setPicked] = useState<string[]>([])
   const [cfg, setCfg] = useState<Record<string, TemplateCfg>>({})
 
@@ -352,39 +355,59 @@ export default function PlannerPage() {
   const nextWeekStart = addDays(startOfWeek(today), 7)
   // «План на месяц»: те же шаблоны на каждую неделю следующего месяца
   const nextMonthFirst = new Date(today.getFullYear(), today.getMonth() + 1, 1)
-  const nextMonthLast = new Date(today.getFullYear(), today.getMonth() + 2, 0)
-  const nextMonthWeeks: Date[] = []
-  for (let d = startOfWeek(nextMonthFirst); d <= nextMonthLast; d = addDays(d, 7)) nextMonthWeeks.push(d)
+  const monthCells = monthGrid(nextMonthFirst)
+  const inMonthDates = monthCells.filter((d) => d.getMonth() === nextMonthFirst.getMonth())
   const togglePick = (id: string) => {
     const on = picked.includes(id)
     setPicked((prev) => (on ? prev.filter((x) => x !== id) : [...prev, id]))
     if (!on) {
       const t = WEEK_TEMPLATES.find((x) => x.id === id)!
-      setCfg((prev) => (prev[id] ? prev : { ...prev, [id]: { days: [...t.defDays], start: t.defStart, end: t.defEnd } }))
+      setCfg((prev) =>
+        prev[id]
+          ? prev
+          : {
+              ...prev,
+              [id]: {
+                days: [...t.defDays],
+                start: t.defStart,
+                end: t.defEnd,
+                // в месячном режиме предвыбираем числа, попадающие на дни недели шаблона
+                monthDays: inMonthDates
+                  .filter((d) => t.defDays.includes((d.getDay() + 6) % 7))
+                  .map((d) => d.getDate()),
+              },
+            },
+      )
     }
   }
   const patchCfg = (id: string, part: Partial<TemplateCfg>) =>
     setCfg((prev) => ({ ...prev, [id]: { ...(prev[id] ?? { days: [], start: '', end: '' }), ...part } }))
 
-  const applyPlan = (period: 'week' | 'month') => {
-    const weekStarts = period === 'week' ? [nextWeekStart] : nextMonthWeeks
+  const applyPlan = () => {
     const fresh: PlannedEvent[] = []
-    for (const ws of weekStarts) {
-      const d = (i: number) => dayISO(addDays(ws, i))
-      for (const t of WEEK_TEMPLATES.filter((x) => picked.includes(x.id))) {
-        const c = cfg[t.id] ?? { days: t.defDays, start: t.defStart, end: t.defEnd }
-        const night = t.id === 'work' && c.mode === 'night'
-        const title = t.id === 'work' ? (night ? 'Ночная смена' : 'Работа') : t.title
-        for (const i of [...c.days].sort((a, b) => a - b)) {
-          const ev: PlannedEvent = {
-            id: genId('evt'),
-            title,
-            date: d(i),
-            start: t.allDay ? null : night ? '21:00' : c.start || null,
-            end: t.allDay ? null : night ? '09:00' : c.end || null,
-            color: t.color,
-          }
-          if (!events.some((x) => x.title === ev.title && x.date === ev.date && x.start === ev.start)) fresh.push(ev)
+    const addEv = (ev: PlannedEvent) => {
+      if (!events.some((x) => x.title === ev.title && x.date === ev.date && x.start === ev.start)) fresh.push(ev)
+    }
+    for (const t of WEEK_TEMPLATES.filter((x) => picked.includes(x.id))) {
+      const c = cfg[t.id] ?? { days: t.defDays, start: t.defStart, end: t.defEnd }
+      const night = t.id === 'work' && c.mode === 'night'
+      const title = t.id === 'work' ? (night ? 'Ночная смена' : 'Работа') : t.title
+      const mk = (iso: string): PlannedEvent => ({
+        id: genId('evt'),
+        title,
+        date: iso,
+        start: t.allDay ? null : night ? '21:00' : c.start || null,
+        end: t.allDay ? null : night ? '09:00' : c.end || null,
+        color: t.color,
+      })
+      if (period === 'week') {
+        for (const ws of [nextWeekStart]) {
+          const d = (i: number) => dayISO(addDays(ws, i))
+          for (const i of [...c.days].sort((a, b) => a - b)) addEv(mk(d(i)))
+        }
+      } else {
+        for (const day of [...(c.monthDays ?? [])].sort((a, b) => a - b)) {
+          addEv(mk(dayISO(new Date(nextMonthFirst.getFullYear(), nextMonthFirst.getMonth(), day))))
         }
       }
     }
@@ -472,13 +495,13 @@ export default function PlannerPage() {
         <div className="flex gap-2 ml-1">
           <Button
             className="shadow-[0_0_22px_-6px_hsl(272,90%,60%/0.75)]"
-            onClick={() => { setPicked([]); setCfg({}); setPlanOpen(true) }}
+            onClick={() => { setPeriod('week'); setPicked([]); setCfg({}); setPlanOpen(true) }}
           >
             <Wand2 className="w-4 h-4" /> План на неделю
           </Button>
           <Button
             className="shadow-[0_0_22px_-6px_hsl(272,90%,60%/0.75)]"
-            onClick={() => { setPicked([]); setCfg({}); setPlanOpen(true) }}
+            onClick={() => { setPeriod('month'); setPicked([]); setCfg({}); setPlanOpen(true) }}
           >
             <CalendarDays className="w-4 h-4" /> План на месяц
           </Button>
@@ -688,19 +711,36 @@ export default function PlannerPage() {
           </DialogHeader>
           <div className="space-y-2 py-2">
             <div className="text-xs text-muted-foreground space-y-0.5">
-              <div>
-                Неделя: {weekdayShort(nextWeekStart)}, {nextWeekStart.getDate()} {
-                  ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][nextWeekStart.getMonth()]
-                } — {(() => {
-                  const end = addDays(nextWeekStart, 6)
-                  return `${end.getDate()} ${['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][end.getMonth()]}`
-                })()}
-              </div>
-              <div>
-                Месяц: {MONTHS_NOM[nextMonthFirst.getMonth()]} {nextMonthFirst.getFullYear()} · {nextMonthWeeks.length}{' '}
-                {nextMonthWeeks.length === 1 ? 'неделя' : nextMonthWeeks.length < 5 ? 'недели' : 'недель'}
-              </div>
+              {period === 'week' ? (
+                <div>
+                  Неделя: {weekdayShort(nextWeekStart)}, {nextWeekStart.getDate()} {
+                    ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][nextWeekStart.getMonth()]
+                  } — {(() => {
+                    const end = addDays(nextWeekStart, 6)
+                    return `${end.getDate()} ${['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][end.getMonth()]}`
+                  })()}
+                </div>
+              ) : (
+                <div>
+                  Месяц: {MONTHS_NOM[nextMonthFirst.getMonth()]} {nextMonthFirst.getFullYear()} · выбор по числам месяца
+                </div>
+              )}
               <div className="text-muted-foreground/70">Выберите шаблоны — дни и время можно править ниже.</div>
+            </div>
+            <div className="flex rounded-lg border border-border overflow-hidden w-fit">
+              {([['week', 'Неделя'], ['month', 'Месяц']] as Array<['week' | 'month', string]>).map(([p, label]) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setPeriod(p)}
+                  className={cn(
+                    'px-4 py-1.5 text-xs font-semibold transition-colors cursor-pointer',
+                    period === p ? 'bg-primary/25 text-primary' : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
             {WEEK_TEMPLATES.map((t) => {
               const on = picked.includes(t.id)
@@ -729,29 +769,81 @@ export default function PlannerPage() {
                   {/* Редактор дней и времени */}
                   {on && (
                     <div className="px-3.5 pb-3.5 space-y-3 border-t border-primary/20 pt-3">
-                      <div className="flex gap-1 flex-wrap">
-                        {WD.map((w, i) => {
-                          const dayOn = c.days.includes(i)
-                          return (
-                            <button
-                              key={w}
-                              type="button"
-                              onClick={() =>
-                                patchCfg(t.id, { days: dayOn ? c.days.filter((x) => x !== i) : [...c.days, i] })
-                              }
-                              className={cn(
-                                'w-9 h-8 rounded-lg border text-xs font-semibold transition-all cursor-pointer',
-                                dayOn
-                                  ? 'border-transparent text-[#0b0614]'
-                                  : 'border-border text-muted-foreground hover:border-muted-foreground/50 hover:text-foreground',
-                              )}
-                              style={dayOn ? { background: t.color, boxShadow: `0 0 10px ${t.color}66` } : undefined}
-                            >
-                              {w}
-                            </button>
-                          )
-                        })}
-                      </div>
+                      {period === 'week' ? (
+                        <div className="flex gap-1 flex-wrap">
+                          {WD.map((w, i) => {
+                            const dayOn = c.days.includes(i)
+                            return (
+                              <button
+                                key={w}
+                                type="button"
+                                onClick={() =>
+                                  patchCfg(t.id, { days: dayOn ? c.days.filter((x) => x !== i) : [...c.days, i] })
+                                }
+                                className={cn(
+                                  'w-9 h-8 rounded-lg border text-xs font-semibold transition-all cursor-pointer',
+                                  dayOn
+                                    ? 'border-transparent text-[#0b0614]'
+                                    : 'border-border text-muted-foreground hover:border-muted-foreground/50 hover:text-foreground',
+                                )}
+                                style={dayOn ? { background: t.color, boxShadow: `0 0 10px ${t.color}66` } : undefined}
+                              >
+                                {w}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          <div className="grid grid-cols-7 gap-0.5">
+                            {WD.map((w) => (
+                              <div key={w} className="text-center text-[9px] font-semibold uppercase text-muted-foreground/70 py-0.5">{w}</div>
+                            ))}
+                          </div>
+                          <div className="grid grid-cols-7 gap-0.5">
+                            {monthCells.map((d, idx) => {
+                              const inMonth = d.getMonth() === nextMonthFirst.getMonth()
+                              if (!inMonth) return <span key={idx} />
+                              const day = d.getDate()
+                              const dayOn = (c.monthDays ?? []).includes(day)
+                              return (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  onClick={() =>
+                                    patchCfg(t.id, { monthDays: dayOn ? (c.monthDays ?? []).filter((x) => x !== day) : [...(c.monthDays ?? []), day] })
+                                  }
+                                  className={cn(
+                                    'h-7 rounded-md border text-[11px] font-semibold tabular-nums transition-all cursor-pointer',
+                                    dayOn
+                                      ? 'border-transparent text-[#0b0614]'
+                                      : 'border-border text-muted-foreground hover:border-muted-foreground/50 hover:text-foreground',
+                                  )}
+                                  style={dayOn ? { background: t.color, boxShadow: `0 0 8px ${t.color}55` } : undefined}
+                                >
+                                  {day}
+                                </button>
+                              )
+                            })}
+                          </div>
+                          <div className="flex gap-1.5 pt-0.5">
+                            {([
+                              ['Будни', inMonthDates.filter((d) => d.getDay() >= 1 && d.getDay() <= 5).map((d) => d.getDate())],
+                              ['Выходные', inMonthDates.filter((d) => d.getDay() === 0 || d.getDay() === 6).map((d) => d.getDate())],
+                              ['Очистить', []],
+                            ] as Array<[string, number[]]>).map(([label, days]) => (
+                              <button
+                                key={label}
+                                type="button"
+                                onClick={() => patchCfg(t.id, { monthDays: [...days] })}
+                                className="rounded-full border border-border px-2.5 py-1 text-[10px] font-semibold text-muted-foreground hover:text-foreground hover:border-muted-foreground/50 transition-all cursor-pointer"
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       {t.id === 'work' && (
                         <div className="flex rounded-lg border border-border overflow-hidden w-fit">
                           {([['day', 'Дневные'], ['night', 'Ночные']] as Array<['day' | 'night', string]>).map(([m, label]) => (
@@ -795,9 +887,13 @@ export default function PlannerPage() {
                         </div>
                       )}
                       <div className="text-[11px] text-muted-foreground">
-                        {t.allDay
-                          ? `${c.days.length ? WD.filter((_, i) => c.days.includes(i)).join(', ') : 'дни не выбраны'} · весь день`
-                          : `${c.days.length ? WD.filter((_, i) => c.days.includes(i)).join(', ') : 'дни не выбраны'} · ${c.start || '—'}–${c.end || '—'}${t.id === 'work' && c.mode === 'night' ? ' · ночь (до 09:00 следующего дня)' : ''}`}
+                        {period === 'week'
+                          ? t.allDay
+                            ? `${c.days.length ? WD.filter((_, i) => c.days.includes(i)).join(', ') : 'дни не выбраны'} · весь день`
+                            : `${c.days.length ? WD.filter((_, i) => c.days.includes(i)).join(', ') : 'дни не выбраны'} · ${c.start || '—'}–${c.end || '—'}${t.id === 'work' && c.mode === 'night' ? ' · ночь (до 09:00 следующего дня)' : ''}`
+                          : t.allDay
+                            ? `${(c.monthDays ?? []).length} дн. · весь день`
+                            : `${(c.monthDays ?? []).length} дн. · ${c.start || '—'}–${c.end || '—'}${t.id === 'work' && c.mode === 'night' ? ' · ночь' : ''}`}
                       </div>
                     </div>
                   )}
@@ -807,11 +903,8 @@ export default function PlannerPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPlanOpen(false)}>Отмена</Button>
-            <Button variant="outline" onClick={() => applyPlan('week')} disabled={picked.length === 0}>
-              <Wand2 className="w-4 h-4" /> На неделю
-            </Button>
-            <Button onClick={() => applyPlan('month')} disabled={picked.length === 0}>
-              <CalendarDays className="w-4 h-4" /> На месяц
+            <Button onClick={applyPlan} disabled={picked.length === 0}>
+              <Wand2 className="w-4 h-4" /> Добавить в планер
             </Button>
           </DialogFooter>
         </DialogContent>
