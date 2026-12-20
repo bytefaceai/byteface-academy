@@ -85,12 +85,14 @@ export function VoiceAgent() {
       rec.interimResults = true
       rec.continuous = false
       let final = ''
+      let lastInterim = '' // iOS часто не помечает результат как final — на стопе берём последний черновик
       rec.onresult = (ev: any) => {
         let interim = ''
         for (let i = ev.resultIndex; i < ev.results.length; i++) {
           if (ev.results[i].isFinal) final += ev.results[i][0].transcript
           else interim += ev.results[i][0].transcript
         }
+        if (interim) lastInterim = interim
         setLiveText(interim)
         setTranscript(final)
       }
@@ -121,7 +123,7 @@ export function VoiceAgent() {
         recRef.current = null
         lastEndRef.current = Date.now()
         setLiveText('')
-        const text = final.trim()
+        const text = (final.trim() || lastInterim.trim())
         if (text) void send(text)
         else setPhase((p) => (p === 'listening' ? 'idle' : p))
       }
