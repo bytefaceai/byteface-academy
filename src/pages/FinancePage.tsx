@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Cloud, CloudOff, PiggyBank, Plus, RefreshCw, Send, Smartphone, Trash2, X,
+  ArrowDownLeft, ArrowUpRight, CalendarClock, ChevronLeft, ChevronRight, Cloud, CloudOff, PiggyBank, Plus, RefreshCw, Send, Smartphone, Sparkles, Trash2, X,
 } from 'lucide-react'
 import {
-  Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import { CabinetLayout, PageHeader } from '@/components/CabinetLayout'
 import { Button } from '@/components/ui/button'
@@ -27,6 +27,26 @@ const CATEGORIES = {
   income: ['Зарплата', 'Подработка', 'Инвестиции', 'Кэшбэк', 'Прочее'],
   expense: ['Еда', 'Транспорт', 'Жильё', 'Развлечения', 'Одежда', 'Здоровье', 'Обучение', 'Прочее'],
 }
+
+/** Стабильные цвета категорий — для пончика и списка. */
+const CATEGORY_COLORS: Record<string, string> = {
+  'Еда': '#f472b6',
+  'Транспорт': '#60a5fa',
+  'Жильё': '#a78bfa',
+  'Развлечения': '#fbbf24',
+  'Одежда': '#f87171',
+  'Здоровье': '#34d399',
+  'Обучение': '#22d3ee',
+  'Прочее': '#94a3b8',
+  'Зарплата': '#22d3ee',
+  'Подработка': '#34d399',
+  'Инвестиции': '#a78bfa',
+  'Кэшбэк': '#fbbf24',
+}
+
+const QUICK_AMOUNTS = [100, 300, 500, 1000]
+
+const MONTHS_GEN_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек']
 
 interface Tx {
   id: string
@@ -108,6 +128,39 @@ export default function FinancePage() {
   const income = monthTx.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0)
   const expense = monthTx.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
   const balance = income - expense
+
+  // --- Инсайты месяца ---
+  const isCurrentMonth = monthKey === `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`
+  const daysInMonth = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0).getDate()
+  const daysElapsed = isCurrentMonth ? today.getDate() : daysInMonth
+  const avgDaily = expense / Math.max(daysElapsed, 1)
+  const byCategory = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const t of monthTx.filter((x) => x.type === 'expense')) m.set(t.category, (m.get(t.category) ?? 0) + t.amount)
+    return [...m.entries()].sort((a, b) => b[1] - a[1])
+  }, [monthTx])
+  const donut = byCategory.map(([name, value]) => ({ name, value, color: CATEGORY_COLORS[name] ?? '#94a3b8' }))
+  const topCategory = byCategory[0]
+  const topTx = monthTx.filter((t) => t.type === 'expense').reduce<Tx | null>((best, t) => (!best || t.amount > best.amount ? t : best), null)
+
+  // --- Группировка операций по дням ---
+  const grouped = useMemo(() => {
+    const groups: Array<{ iso: string; label: string; items: Tx[] }> = []
+    for (const t of monthTx) {
+      let g = groups[groups.length - 1]
+      if (!g || g.iso !== t.date) {
+        const d = new Date(t.date + 'T00:00:00')
+        const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+        const y = new Date(); y.setDate(y.getDate() - 1)
+        const yIso = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`
+        g = { iso: t.date, label: t.date === todayIso ? 'Сегодня' : t.date === yIso ? 'Вчера' : `${d.getDate()} ${MONTHS_GEN_SHORT[d.getMonth()]}`, items: [] }
+        groups.push(g)
+      }
+      g.items.push(t)
+    }
+    return groups
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [monthTx])
 
   const chart = useMemo(() => {
     const out: { label: string; income: number; expense: number }[] = []
@@ -316,6 +369,31 @@ export default function FinancePage() {
         </div>
       </div>
 
+      {/* Инсайты месяца */}
+      {monthTx.length > 0 && (
+        <div className="bf-card px-5 py-4 mb-6 flex items-center gap-x-6 gap-y-2 flex-wrap text-sm">
+          <span className="inline-flex items-center gap-1.5 text-primary font-semibold text-xs uppercase tracking-wider">
+            <Sparkles className="w-3.5 h-3.5" /> Итоги
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+            <CalendarClock className="w-3.5 h-3.5" />
+            В среднем тратите <b className="text-foreground tabular-nums">{fmt(Math.round(avgDaily))}</b>/день
+          </span>
+          {topCategory && (
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ background: CATEGORY_COLORS[topCategory[0]] ?? '#94a3b8' }} />
+              Больше всего: <b className="text-foreground">{topCategory[0]}</b> · {fmt(topCategory[1])}
+            </span>
+          )}
+          {topTx && (
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+              <ArrowUpRight className="w-3.5 h-3.5 text-pink-400" />
+              Крупнейшая трата: <b className="text-foreground tabular-nums">{fmt(topTx.amount)}</b>
+            </span>
+          )}
+        </div>
+      )}
+
       <div className="grid lg:grid-cols-[1.6fr_1fr] gap-6 items-start">
         {/* Список операций */}
         <div className="bf-card p-5">
@@ -327,29 +405,50 @@ export default function FinancePage() {
               Операций нет — добавьте первую доход или расход справа.
             </div>
           ) : (
-            <div className="space-y-2">
-              {monthTx.map((t) => (
-                <div key={t.id} className="flex items-center gap-3 rounded-lg border border-border bg-background/40 px-3 py-2.5">
-                  <span
-                    className={cn(
-                      'w-8 h-8 rounded-full flex items-center justify-center shrink-0 border',
-                      t.type === 'income' ? 'text-cyan-300 border-cyan-400/30 bg-cyan-400/10' : 'text-pink-400 border-pink-400/30 bg-pink-400/10',
-                    )}
-                  >
-                    {t.type === 'income' ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium truncate">{t.category}{t.note ? ` · ${t.note}` : ''}</div>
-                    <div className="text-[11px] text-muted-foreground">{t.date.split('-').reverse().join('.')}</div>
+            <div className="space-y-4">
+              {grouped.map((g) => {
+                const dayExpense = g.items.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
+                const dayIncome = g.items.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0)
+                return (
+                  <div key={g.iso}>
+                    <div className="flex items-center justify-between mb-1.5 px-1">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{g.label}</span>
+                      <span className="text-[11px] tabular-nums text-muted-foreground">
+                        {dayIncome > 0 && <span className="text-cyan-300">+{fmt(dayIncome)}</span>}
+                        {dayIncome > 0 && dayExpense > 0 && ' · '}
+                        {dayExpense > 0 && <span className="text-pink-400">−{fmt(dayExpense)}</span>}
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {g.items.map((t) => (
+                        <div key={t.id} className="flex items-center gap-3 rounded-lg border border-border bg-background/40 px-3 py-2.5">
+                          <span
+                            className={cn(
+                              'w-8 h-8 rounded-full flex items-center justify-center shrink-0 border',
+                              t.type === 'income' ? 'text-cyan-300 border-cyan-400/30 bg-cyan-400/10' : 'text-pink-400 border-pink-400/30 bg-pink-400/10',
+                            )}
+                          >
+                            {t.type === 'income' ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-medium truncate">{t.note || t.category}</div>
+                            <div className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                              <span className="w-2 h-2 rounded-full shrink-0" style={{ background: CATEGORY_COLORS[t.category] ?? '#94a3b8' }} />
+                              {t.category}
+                            </div>
+                          </div>
+                          <span className={cn('text-sm font-semibold tabular-nums shrink-0', t.type === 'income' ? 'text-cyan-300' : 'text-pink-400')}>
+                            {t.type === 'income' ? '+' : '−'}{fmt(t.amount)}
+                          </span>
+                          <button type="button" aria-label="Удалить операцию" onClick={() => remove(t)} className="text-muted-foreground hover:text-destructive transition-colors cursor-pointer p-1 shrink-0">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                  <span className={cn('text-sm font-semibold tabular-nums shrink-0', t.type === 'income' ? 'text-cyan-300' : 'text-pink-400')}>
-                    {t.type === 'income' ? '+' : '−'}{fmt(t.amount)}
-                  </span>
-                  <button type="button" aria-label="Удалить операцию" onClick={() => remove(t)} className="text-muted-foreground hover:text-destructive transition-colors cursor-pointer p-1 shrink-0">
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
 
@@ -405,6 +504,26 @@ export default function FinancePage() {
             <Input id="f-amount" type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" />
           </div>
 
+          {type === 'expense' && (
+            <div className="flex gap-2">
+              {QUICK_AMOUNTS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => setAmount(String(q))}
+                  className={cn(
+                    'flex-1 rounded-lg border px-2 py-1.5 text-xs font-semibold tabular-nums transition-all cursor-pointer',
+                    Number(amount) === q
+                      ? 'border-pink-400/50 bg-pink-400/10 text-pink-400'
+                      : 'border-border text-muted-foreground hover:border-pink-400/40 hover:text-pink-300',
+                  )}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className="space-y-1.5">
             <Label>Категория</Label>
             <Select value={category} onValueChange={setCategory}>
@@ -436,6 +555,42 @@ export default function FinancePage() {
               ? 'Операции сохраняются на сервере и доступны на всех устройствах.'
               : 'Без синхронизации данные хранятся локально в этом браузере.'}
           </p>
+
+          {/* Структура расходов: пончик + легенда */}
+          {donut.length > 0 && (
+            <div className="pt-4 border-t border-border/60">
+              <div className="font-bold text-sm mb-2">Куда уходят деньги</div>
+              <div className="flex items-center gap-4">
+                <div className="w-[130px] h-[130px] shrink-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie data={donut} dataKey="value" nameKey="name" innerRadius={40} outerRadius={60} paddingAngle={3} strokeWidth={0}>
+                        {donut.map((d) => (
+                          <Cell key={d.name} fill={d.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 12 }}
+                        formatter={(value: number, name: string) => [`${fmt(value)} · ${Math.round((value / Math.max(expense, 1)) * 100)}%`, name]}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  {donut.slice(0, 6).map((d) => (
+                    <div key={d.name} className="flex items-center gap-2 text-xs">
+                      <span className="w-2.5 h-2.5 rounded-[3px] shrink-0" style={{ background: d.color }} />
+                      <span className="truncate text-muted-foreground">{d.name}</span>
+                      <span className="ml-auto font-semibold tabular-nums shrink-0">{Math.round((d.value / Math.max(expense, 1)) * 100)}%</span>
+                    </div>
+                  ))}
+                  {donut.length > 6 && (
+                    <div className="text-[11px] text-muted-foreground pl-4">+{donut.length - 6} ещё</div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
