@@ -40,22 +40,35 @@ function ScrollToTop() {
 
 interface TgWebAppUser { id: number; first_name?: string; last_name?: string; username?: string; photo_url?: string }
 
+function readTgWebApp() {
+  const w = window as unknown as {
+    Telegram?: { WebApp?: { ready?: () => void; expand?: () => void; initDataUnsafe?: { user?: TgWebAppUser } } }
+  }
+  return w.Telegram?.WebApp
+}
+
 /** Автовход из Telegram Mini App: сайт открыт внутри Telegram кнопкой бота —
- *  Telegram сам передаёт профиль пользователя, без номера телефона и подтверждений. */
+ *  Telegram сам передаёт профиль пользователя, без номера телефона и подтверждений.
+ *  Bridge иногда подключается чуть позже загрузки страницы — опрашиваем, пока не появится. */
 function TelegramAutoLogin() {
   const { currentUser, loginWithTelegram } = useStore()
   useEffect(() => {
-    const w = window as unknown as {
-      Telegram?: { WebApp?: { ready?: () => void; expand?: () => void; initDataUnsafe?: { user?: TgWebAppUser } } }
-    }
-    const webapp = w.Telegram?.WebApp
-    if (!webapp) return
-    webapp.ready?.()
-    webapp.expand?.()
-    const u = webapp.initDataUnsafe?.user
-    if (u && currentUser?.telegramId !== u.id) {
-      loginWithTelegram({ id: u.id, first_name: u.first_name ?? '', last_name: u.last_name, username: u.username, photo_url: u.photo_url })
-    }
+    let tries = 0
+    const timer = setInterval(() => {
+      const webapp = readTgWebApp()
+      if (webapp) {
+        clearInterval(timer)
+        webapp.ready?.()
+        webapp.expand?.()
+        const u = webapp.initDataUnsafe?.user
+        if (u && currentUser?.telegramId !== u.id) {
+          loginWithTelegram({ id: u.id, first_name: u.first_name ?? '', last_name: u.last_name, username: u.username, photo_url: u.photo_url })
+        }
+      } else if (++tries > 40) {
+        clearInterval(timer) // не в Telegram — демо-вход и кнопка бота
+      }
+    }, 250)
+    return () => clearInterval(timer)
   }, [currentUser, loginWithTelegram])
   return null
 }
