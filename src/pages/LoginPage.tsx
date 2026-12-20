@@ -1,47 +1,17 @@
-import { useEffect, useRef } from 'react'
 import { Navigate } from 'react-router'
 import { Check, MonitorSmartphone, Send, TrendingUp } from 'lucide-react'
 import { Logo } from '@/components/Logo'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { useStore, type TelegramProfile } from '@/store/AppStore'
-import { verifyTelegramLogin } from '@/lib/api'
+import { useStore } from '@/store/AppStore'
 
 const LITE_FEATURES = ['Все 10 направлений сразу после оплаты', 'Видеоуроки с сохранением прогресса', 'Тексты, изображения и файлы', '1 000 ₽ в месяц · отмена в любой момент']
 
-/** Имя бота для Telegram Login Widget (задаётся в .env, см. .env.example).
- *  Домен сайта должен быть привязан к боту через @BotFather (/setdomain). */
+/** Имя бота: если задано — вход ведёт через бота (Telegram Mini App, без номера телефона). */
 const TG_BOT_NAME: string = import.meta.env.VITE_TELEGRAM_BOT_NAME || ''
 
-declare global {
-  interface Window {
-    onTelegramAuth?: (user: TelegramProfile) => void
-  }
-}
-
 export default function LoginPage() {
-  const { state, currentUser, login, loginWithTelegram } = useStore()
-  const widgetRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!TG_BOT_NAME || !widgetRef.current) return
-    window.onTelegramAuth = (user) => {
-      // Подтверждаем подпись Telegram на нашем сервере (HMAC с токеном бота).
-      // Если сервер недоступен — впускаем по данным виджета, но помечаем сессию.
-      void verifyTelegramLogin(user as unknown as Record<string, unknown>).then((verified) => {
-        localStorage.setItem('bfa-auth-verified', verified ? '1' : '0')
-        loginWithTelegram(user)
-      })
-    }
-    const script = document.createElement('script')
-    script.src = 'https://telegram.org/js/telegram-widget.js?22'
-    script.async = true
-    script.setAttribute('data-telegram-login', TG_BOT_NAME)
-    script.setAttribute('data-size', 'large')
-    script.setAttribute('data-onauth', 'onTelegramAuth(user)')
-    script.setAttribute('data-request-access', 'write')
-    widgetRef.current.appendChild(script)
-  }, [loginWithTelegram])
+  const { state, currentUser, login } = useStore()
 
   if (currentUser) return <Navigate to="/directions" replace />
 
@@ -130,15 +100,18 @@ export default function LoginPage() {
 
           {TG_BOT_NAME ? (
             <div className="space-y-3">
-              <div ref={widgetRef} className="flex justify-center [&>iframe]:!w-full [&>iframe]:max-w-[340px]" />
-              <p className="text-xs text-muted-foreground text-center">
-                Подтягиваем имя, юзернейм и фото из вашего профиля Telegram.
-                Впервые здесь? Аккаунт создастся автоматически после входа.
-              </p>
-              <p className="text-xs text-muted-foreground text-center rounded-lg border border-border bg-background/40 px-3 py-2 leading-relaxed">
-                Ещё проще — откройте бота{' '}
-                <a href="https://t.me/Bytefacegg_bot" target="_blank" rel="noreferrer" className="text-primary hover:underline">@Bytefacegg_bot</a>{' '}
-                и нажмите «🎓 Открыть академию»: вход в один клик, без номера телефона.
+              <a
+                href="https://t.me/Bytefacegg_bot"
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center justify-center gap-2.5 w-full h-12 rounded-xl text-base font-semibold text-white bg-gradient-to-r from-[#2AABEE] to-[#1D8FD1] hover:brightness-110 active:scale-[0.99] transition-all shadow-[0_8px_30px_-10px] shadow-[#2AABEE]/50"
+              >
+                <Send className="w-5 h-5" /> Войти через Telegram
+              </a>
+              <p className="text-xs text-muted-foreground text-center leading-relaxed">
+                Откроется бот @Bytefacegg_bot — нажмите в нём «🎓 Открыть академию».
+                Вход произойдёт автоматически: без номера телефона и пароля,
+                имя и фото подтянутся из вашего профиля.
               </p>
               <Dialog>
                 <DialogTrigger asChild>
