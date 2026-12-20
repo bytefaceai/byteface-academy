@@ -350,6 +350,11 @@ export default function PlannerPage() {
 
   // «План на неделю»: собирает шаблоны на предстоящую неделю (с учётом правок дней/времени)
   const nextWeekStart = addDays(startOfWeek(today), 7)
+  // «План на месяц»: те же шаблоны на каждую неделю следующего месяца
+  const nextMonthFirst = new Date(today.getFullYear(), today.getMonth() + 1, 1)
+  const nextMonthLast = new Date(today.getFullYear(), today.getMonth() + 2, 0)
+  const nextMonthWeeks: Date[] = []
+  for (let d = startOfWeek(nextMonthFirst); d <= nextMonthLast; d = addDays(d, 7)) nextMonthWeeks.push(d)
   const togglePick = (id: string) => {
     const on = picked.includes(id)
     setPicked((prev) => (on ? prev.filter((x) => x !== id) : [...prev, id]))
@@ -361,32 +366,36 @@ export default function PlannerPage() {
   const patchCfg = (id: string, part: Partial<TemplateCfg>) =>
     setCfg((prev) => ({ ...prev, [id]: { ...(prev[id] ?? { days: [], start: '', end: '' }), ...part } }))
 
-  const applyWeekPlan = () => {
-    const d = (i: number) => dayISO(addDays(nextWeekStart, i))
+  const applyPlan = (period: 'week' | 'month') => {
+    const weekStarts = period === 'week' ? [nextWeekStart] : nextMonthWeeks
     const fresh: PlannedEvent[] = []
-    for (const t of WEEK_TEMPLATES.filter((x) => picked.includes(x.id))) {
-      const c = cfg[t.id] ?? { days: t.defDays, start: t.defStart, end: t.defEnd }
-      const night = t.id === 'work' && c.mode === 'night'
-      const title = t.id === 'work' ? (night ? 'Ночная смена' : 'Работа') : t.title
-      for (const i of [...c.days].sort((a, b) => a - b)) {
-        const ev: PlannedEvent = {
-          id: genId('evt'),
-          title,
-          date: d(i),
-          start: t.allDay ? null : night ? '21:00' : c.start || null,
-          end: t.allDay ? null : night ? '09:00' : c.end || null,
-          color: t.color,
+    for (const ws of weekStarts) {
+      const d = (i: number) => dayISO(addDays(ws, i))
+      for (const t of WEEK_TEMPLATES.filter((x) => picked.includes(x.id))) {
+        const c = cfg[t.id] ?? { days: t.defDays, start: t.defStart, end: t.defEnd }
+        const night = t.id === 'work' && c.mode === 'night'
+        const title = t.id === 'work' ? (night ? 'Ночная смена' : 'Работа') : t.title
+        for (const i of [...c.days].sort((a, b) => a - b)) {
+          const ev: PlannedEvent = {
+            id: genId('evt'),
+            title,
+            date: d(i),
+            start: t.allDay ? null : night ? '21:00' : c.start || null,
+            end: t.allDay ? null : night ? '09:00' : c.end || null,
+            color: t.color,
+          }
+          if (!events.some((x) => x.title === ev.title && x.date === ev.date && x.start === ev.start)) fresh.push(ev)
         }
-        if (!events.some((x) => x.title === ev.title && x.date === ev.date && x.start === ev.start)) fresh.push(ev)
       }
     }
     if (fresh.length) setEvents((prev) => [...prev, ...fresh])
     setPlanOpen(false)
     setPicked([])
     setCfg({})
-    setAnchor(nextWeekStart)
-    setSelected(nextWeekStart)
-    setView('week')
+    const target = period === 'week' ? nextWeekStart : nextMonthFirst
+    setAnchor(target)
+    setSelected(target)
+    setView(period === 'week' ? 'week' : 'month')
   }
 
   const selEvents = eventsOfDay(selectedISO)
@@ -460,9 +469,20 @@ export default function PlannerPage() {
         </Button>
         <div className="font-display font-bold text-lg ml-1 capitalize">{periodLabel}</div>
         <Button variant="outline" size="sm" className="ml-1" onClick={goToday}>Сегодня</Button>
-        <Button variant="outline" size="sm" className="ml-1" onClick={() => { setPicked([]); setCfg({}); setPlanOpen(true) }}>
-          <Wand2 className="w-3.5 h-3.5" /> План на неделю
-        </Button>
+        <div className="flex gap-2 ml-1">
+          <Button
+            className="shadow-[0_0_22px_-6px_hsl(272,90%,60%/0.75)]"
+            onClick={() => { setPicked([]); setCfg({}); setPlanOpen(true) }}
+          >
+            <Wand2 className="w-4 h-4" /> План на неделю
+          </Button>
+          <Button
+            className="shadow-[0_0_22px_-6px_hsl(272,90%,60%/0.75)]"
+            onClick={() => { setPicked([]); setCfg({}); setPlanOpen(true) }}
+          >
+            <CalendarDays className="w-4 h-4" /> План на месяц
+          </Button>
+        </div>
 
         <div className="ml-auto flex rounded-lg border border-border overflow-hidden">
           {([['month', 'Месяц'], ['week', 'Неделя']] as Array<[View, string]>).map(([v, label]) => (
@@ -664,16 +684,23 @@ export default function PlannerPage() {
       <Dialog open={planOpen} onOpenChange={(o) => !o && setPlanOpen(false)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Составить план на предстоящую неделю</DialogTitle>
+            <DialogTitle>Составить план по шаблонам</DialogTitle>
           </DialogHeader>
           <div className="space-y-2 py-2">
-            <div className="text-xs text-muted-foreground">
-              {weekdayShort(nextWeekStart)}, {nextWeekStart.getDate()} {
-                ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][nextWeekStart.getMonth()]
-              } — {(() => {
-                const end = addDays(nextWeekStart, 6)
-                return `${end.getDate()} ${['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][end.getMonth()]}`
-              })()} · выберите, что добавить
+            <div className="text-xs text-muted-foreground space-y-0.5">
+              <div>
+                Неделя: {weekdayShort(nextWeekStart)}, {nextWeekStart.getDate()} {
+                  ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][nextWeekStart.getMonth()]
+                } — {(() => {
+                  const end = addDays(nextWeekStart, 6)
+                  return `${end.getDate()} ${['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][end.getMonth()]}`
+                })()}
+              </div>
+              <div>
+                Месяц: {MONTHS_NOM[nextMonthFirst.getMonth()]} {nextMonthFirst.getFullYear()} · {nextMonthWeeks.length}{' '}
+                {nextMonthWeeks.length === 1 ? 'неделя' : nextMonthWeeks.length < 5 ? 'недели' : 'недель'}
+              </div>
+              <div className="text-muted-foreground/70">Выберите шаблоны — дни и время можно править ниже.</div>
             </div>
             {WEEK_TEMPLATES.map((t) => {
               const on = picked.includes(t.id)
@@ -780,8 +807,11 @@ export default function PlannerPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPlanOpen(false)}>Отмена</Button>
-            <Button onClick={applyWeekPlan} disabled={picked.length === 0}>
-              <Wand2 className="w-4 h-4" /> Добавить в планер
+            <Button variant="outline" onClick={() => applyPlan('week')} disabled={picked.length === 0}>
+              <Wand2 className="w-4 h-4" /> На неделю
+            </Button>
+            <Button onClick={() => applyPlan('month')} disabled={picked.length === 0}>
+              <CalendarDays className="w-4 h-4" /> На месяц
             </Button>
           </DialogFooter>
         </DialogContent>
