@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router'
 import { Check, MonitorSmartphone, Send, TrendingUp } from 'lucide-react'
 import { Logo } from '@/components/Logo'
@@ -9,9 +10,29 @@ const LITE_FEATURES = ['Все 10 направлений сразу после �
 
 /** Имя бота: если задано — вход ведёт через бота (Telegram Mini App, без номера телефона). */
 const TG_BOT_NAME: string = import.meta.env.VITE_TELEGRAM_BOT_NAME || ''
+const BUILD = '2026-12-20.3'
 
 export default function LoginPage() {
   const { state, currentUser, login } = useStore()
+  const [tgBridge, setTgBridge] = useState<'pending' | 'yes' | 'no'>('pending')
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      const w = window as unknown as { Telegram?: { WebApp?: unknown } }
+      if (w.Telegram?.WebApp) {
+        setTgBridge('yes')
+        clearInterval(t)
+      }
+    }, 300)
+    const stop = setTimeout(() => {
+      setTgBridge((v) => (v === 'pending' ? 'no' : v))
+      clearInterval(t)
+    }, 10000)
+    return () => {
+      clearInterval(t)
+      clearTimeout(stop)
+    }
+  }, [])
 
   if (currentUser) return <Navigate to="/directions" replace />
 
@@ -112,6 +133,17 @@ export default function LoginPage() {
                 Откроется бот @Bytefacegg_bot — нажмите в нём «🎓 Открыть академию».
                 Вход произойдёт автоматически: без номера телефона и пароля,
                 имя и фото подтянутся из вашего профиля.
+              </p>
+              <p className="text-[11px] text-center leading-relaxed" data-testid="tg-diagnostic">
+                {tgBridge === 'yes' && <span className="text-emerald-400">✅ Telegram подключён — вход выполняется автоматически</span>}
+                {tgBridge === 'no' && (
+                  <span className="text-amber-400">
+                    ⚠️ Сайт открылся вне Telegram (в обычном браузере), поэтому автовхода нет.
+                    Обновите Telegram до последней версии; на Windows установите WebView2 Runtime —
+                    тогда приложение будет открываться внутри Telegram.
+                  </span>
+                )}
+                {tgBridge === 'pending' && <span className="text-muted-foreground">Проверяем подключение Telegram… (сборка {BUILD})</span>}
               </p>
               <Dialog>
                 <DialogTrigger asChild>
