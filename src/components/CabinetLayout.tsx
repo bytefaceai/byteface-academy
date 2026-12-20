@@ -4,6 +4,7 @@ import {
   BookOpen, CalendarDays, ChevronLeft, CreditCard, Flag, Home, LayoutGrid, LogOut, Menu, PiggyBank, ShieldCheck, Target, Users, Wallet, LayoutDashboard, Tag,
 } from 'lucide-react'
 import { Logo } from '@/components/Logo'
+import { VoiceAgent } from '@/components/VoiceAgent'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { useStore } from '@/store/AppStore'
@@ -181,6 +182,7 @@ export function CabinetLayout({ children }: { children: ReactNode }) {
         </header>
         <main className="flex-1 px-4 sm:px-6 lg:px-10 py-6 lg:py-10 max-w-6xl w-full mx-auto">{children}</main>
       </div>
+      <VoiceAgent />
     </div>
   )
 }

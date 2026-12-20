@@ -157,3 +157,23 @@ export async function fetchEntitlement(key: string): Promise<{ entitlement: { pl
     return null
   }
 }
+
+/** Результат разбора голосовой заметки ИИ-агентом (санитизирован на сервере). */
+export interface AiAction {
+  transactions: { type: 'income' | 'expense'; amount: number; category: string; date: string; note: string }[]
+  events: { title: string; date: string; start: string; end: string }[]
+  habits: { name: string; date: string }[]
+  goals: { title: string; add: number }[]
+}
+
+export interface AiError { ok: false; error: string; message?: string }
+
+/** Голосовой агент: текст → структурированные действия. Ключ Groq живёт только на сервере. */
+export async function aiParse(key: string, text: string): Promise<AiAction> {
+  const res = await call('/api/ai', { method: 'POST', body: JSON.stringify({ key, text }) })
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as AiError
+    throw new Error(err.message || `Агент ответил ${res.status}`)
+  }
+  return (await res.json()) as AiAction
+}

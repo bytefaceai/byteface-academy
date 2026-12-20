@@ -1,0 +1,493 @@
+import { useEffect, useRef, useState } from 'react'
+import { Mic, Square, Check, X, Loader2, Sparkles, CalendarDays, Target, Wallet, Flag } from 'lucide-react'
+import { aiParse, getWorkerSyncKey, pushWorkerTransaction, requestWorkerSyncKey, setWorkerSyncKey, type AiAction } from '@/lib/api'
+import { genId } from '@/store/AppStore'
+
+/**
+ * Голосовой ИИ-агент.
+ * Надиктовал день («заработал 30к, завтра в 7 вечера тренировка, сходил в зал») —
+ * агент разбирает текст на действия, показывает превью, после подтверждения
+ * сам проставляет данные по разделам кабинета.
+ * Права — только пользовательские данные: транзакции, события, привычки, цели.
+ */
+
+type Phase = 'idle' | 'listening' | 'thinking' | 'preview' | 'applying' | 'done'
+
+interface ActionState {
+  tx: { on: boolean; t: AiAction['transactions'][number] }[]
+  events: { on: boolean; e: AiAction['events'][number] }[]
+  habits: { on: boolean; h: AiAction['habits'][number]; found: boolean; habitId?: string }[]
+  goals: { on: boolean; g: AiAction['goals'][number]; found: boolean; goalId?: string }[]
+}
+
+const EVENT_COLORS = ['#a78bfa', '#60a5fa', '#34d399', '#fbbf24', '#f472b6', '#22d3ee']
+
+const fmtMoney = (n: number) => new Intl.NumberFormat('ru-RU').format(n)
+const fmtDate = (iso: string) => {
+  try {
+    return new Date(iso + 'T00:00:00').toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
+  } catch {
+    return iso
+  }
+}
+
+function readJSON<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw ? (JSON.parse(raw) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+function writeJSON(key: string, value: unknown) {
+  localStorage.setItem(key, JSON.stringify(value))
+  window.dispatchEvent(new StorageEvent('storage', { key }))
+}
+
+export function VoiceAgent() {
+  const [open, setOpen] = useState(false)
+  const [phase, setPhase] = useState<Phase>('idle')
+  const [transcript, setTranscript] = useState('')
+  const [liveText, setLiveText] = useState('')
+  const [manualText, setManualText] = useState('')
+  const [error, setError] = useState('')
+  const [result, setResult] = useState<AiAction | null>(null)
+  const [actions, setActions] = useState<ActionState | null>(null)
+  const [doneText, setDoneText] = useState('')
+  const recRef = useRef<{ stop: () => void } | null>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+
+  const SR =
+    typeof window !== 'undefined'
+      ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition)
+      : null
+
+  const stopRecording = () => {
+    try { recRef.current?.stop() } catch { /* уже остановлен */ }
+    recRef.current = null
+  }
+
+  const startRecording = () => {
+    setError('')
+    setLiveText('')
+    setTranscript('')
+    if (!SR) {
+      setError('Распознавание голоса недоступно в этом браузере — напишите текстом ниже.')
+      return
+    }
+    const rec = new SR()
+    rec.lang = 'ru-RU'
+    rec.interimResults = true
+    rec.continuous = false
+    let final = ''
+    rec.onresult = (ev: any) => {
+      let interim = ''
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        if (ev.results[i].isFinal) final += ev.results[i][0].transcript
+        else interim += ev.results[i][0].transcript
+      }
+      setLiveText(interim)
+      setTranscript(final)
+    }
+    rec.onerror = (ev: any) => {
+      setError(ev.error === 'not-allowed' ? 'Нет доступа к микрофону. Разрешите запись в настройках браузера или напишите текстом.' : `Ошибка микрофона: ${ev.error}`)
+      setPhase('idle')
+      recRef.current = null
+    }
+    rec.onend = () => {
+      recRef.current = null
+      setLiveText('')
+      const text = final.trim()
+      if (text) void send(text)
+      else setPhase((p) => (p === 'listening' ? 'idle' : p))
+    }
+    recRef.current = rec
+    setPhase('listening')
+    rec.start()
+  }
+
+  const send = async (text: string) => {
+    setPhase('thinking')
+    setError('')
+    try {
+      let key = getWorkerSyncKey()
+      if (!key) {
+        key = await requestWorkerSyncKey()
+        setWorkerSyncKey(key)
+      }
+      if (!key) throw new Error('Нет ключа синхронизации — откройте раздел «Финансы», затем повторите.')
+      const res = await aiParse(key, text)
+      const habits = readJSON<Array<{ id: string; name: string }>>('bfa-habits-v1', [])
+      const goals = readJSON<Array<{ id: string; title: string }>>('bfa-goals-v1', [])
+      const norm = (s: string) => s.trim().toLowerCase()
+      setResult(res)
+      setActions({
+        tx: res.transactions.map((t) => ({ on: true, t })),
+        events: res.events.map((e) => ({ on: true, e })),
+        habits: res.habits.map((h) => {
+          const found = habits.find((x) => norm(x.name) === norm(h.name))
+          return { on: Boolean(found), h, found: Boolean(found), habitId: found?.id }
+        }),
+        goals: res.goals.map((g) => {
+          const found = goals.find((x) => norm(x.title) === norm(g.title))
+          return { on: Boolean(found), g, found: Boolean(found), goalId: found?.id }
+        }),
+      })
+      const total = res.transactions.length + res.events.length + res.habits.length + res.goals.length
+      if (total === 0) {
+        setError('Не распознал действий в этой фразе. Попробуйте иначе: «потратил 500 на еду, завтра в 18:00 тренировка».')
+        setPhase('idle')
+        return
+      }
+      setPhase('preview')
+    } catch (e) {
+      setError((e as Error).message || 'Не удалось связаться с агентом')
+      setPhase('idle')
+    }
+  }
+
+  const apply = async () => {
+    if (!actions) return
+    setPhase('applying')
+    let key = getWorkerSyncKey()
+    let txDone = 0
+    let evtDone = 0
+    let habitDone = 0
+    let goalDone = 0
+
+    for (const a of actions.tx) {
+      if (!a.on) continue
+      const t = a.t
+      if (key) {
+        try {
+          await pushWorkerTransaction(key, { type: t.type, amount: t.amount, category: t.category, date: t.date, note: t.note })
+          txDone++
+          continue
+        } catch { /* fallback на локальное хранилище */ }
+      }
+      const txs = readJSON<Array<Record<string, unknown>>>('bfa-finance-v1', [])
+      txs.push({ id: genId('tx'), type: t.type, amount: t.amount, category: t.category, date: t.date, note: t.note })
+      writeJSON('bfa-finance-v1', txs)
+      txDone++
+    }
+
+    const checkedEvents = actions.events.filter((a) => a.on)
+    if (checkedEvents.length) {
+      const events = readJSON<Array<Record<string, unknown>>>('bfa-events-v1', [])
+      checkedEvents.forEach((a, i) => {
+        events.push({
+          id: genId('evt'),
+          title: a.e.title,
+          date: a.e.date,
+          start: a.e.start,
+          end: a.e.end,
+          color: EVENT_COLORS[i % EVENT_COLORS.length],
+        })
+      })
+      writeJSON('bfa-events-v1', events)
+      evtDone = checkedEvents.length
+    }
+
+    if (actions.habits.some((a) => a.on)) {
+      const log = readJSON<Record<string, boolean>>('bfa-habit-log-v1', {})
+      for (const a of actions.habits) {
+        if (!a.on || !a.habitId) continue
+        log[`${a.habitId}|${a.h.date}`] = true
+        habitDone++
+      }
+      writeJSON('bfa-habit-log-v1', log)
+    }
+
+    if (actions.goals.some((a) => a.on)) {
+      const gs = readJSON<Array<{ id: string; current: number }>>('bfa-goals-v1', [])
+      for (const a of actions.goals) {
+        if (!a.on || !a.goalId) continue
+        const g = gs.find((x) => x.id === a.goalId)
+        if (g) {
+          g.current = (Number(g.current) || 0) + a.g.add
+          goalDone++
+        }
+      }
+      writeJSON('bfa-goals-v1', gs)
+    }
+
+    const parts: string[] = []
+    if (txDone) parts.push(`транзакций: ${txDone}`)
+    if (evtDone) parts.push(`событий: ${evtDone}`)
+    if (habitDone) parts.push(`отметок привычек: ${habitDone}`)
+    if (goalDone) parts.push(`пополнений целей: ${goalDone}`)
+    setDoneText(parts.length ? `Готово — ${parts.join(', ')}` : 'Ничего не применено (снимите не лишнее — так тоже можно)')
+    setPhase('done')
+  }
+
+  const reset = () => {
+    stopRecording()
+    setPhase('idle')
+    setTranscript('')
+    setLiveText('')
+    setManualText('')
+    setError('')
+    setResult(null)
+    setActions(null)
+  }
+
+  const close = () => {
+    stopRecording()
+    setOpen(false)
+    setTimeout(reset, 200)
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && open) close()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+
+  const totalChecked =
+    (actions?.tx.filter((a) => a.on).length ?? 0) +
+    (actions?.events.filter((a) => a.on).length ?? 0) +
+    (actions?.habits.filter((a) => a.on).length ?? 0) +
+    (actions?.goals.filter((a) => a.on).length ?? 0)
+
+  return (
+    <>
+      {/* Плавающая кнопка-микрофон */}
+      <button
+        type="button"
+        onClick={() => (open ? close() : (setOpen(true), reset()))}
+        className="fixed bottom-5 right-5 z-50 group cursor-pointer"
+        aria-label="Голосовой агент"
+        title="Голосовой агент: надиктуйте день"
+      >
+        <span className="absolute inset-0 rounded-full bg-gradient-to-tr from-violet-500 to-fuchsia-500 blur-lg opacity-40 group-hover:opacity-70 transition-opacity" />
+        <span className="relative flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-tr from-violet-600 to-fuchsia-500 text-white shadow-[0_8px_30px_-6px_hsl(272_90%_55%/0.7)] border border-white/20 transition-transform group-hover:scale-105">
+          {phase === 'listening' ? <Square className="w-5 h-5" /> : <Mic className="w-6 h-6" />}
+        </span>
+        {phase === 'listening' && (
+          <span className="absolute inset-0 rounded-full border-2 border-fuchsia-400 animate-ping" />
+        )}
+      </button>
+
+      {open && (
+        <div
+          ref={panelRef}
+          className="fixed bottom-[92px] right-5 z-50 w-[calc(100vw-40px)] max-w-md rounded-2xl border border-border bg-popover/95 backdrop-blur-xl shadow-[0_20px_60px_-15px_rgba(0,0,0,0.6)] overflow-hidden"
+        >
+          <div className="flex items-center gap-2.5 px-4 py-3 border-b border-border bg-gradient-to-r from-violet-600/15 to-fuchsia-500/10">
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-tr from-violet-600 to-fuchsia-500 text-white shrink-0">
+              <Sparkles className="w-4 h-4" />
+            </span>
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-semibold">Голосовой агент</div>
+              <div className="text-[11px] text-muted-foreground truncate">Надиктуйте — сам разложу по разделам</div>
+            </div>
+            <button type="button" onClick={close} className="text-muted-foreground hover:text-foreground cursor-pointer p-1" aria-label="Закрыть">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-4 max-h-[65vh] overflow-y-auto">
+            {/* Запись */}
+            {(phase === 'idle' || phase === 'listening') && (
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={phase === 'listening' ? () => { stopRecording(); setPhase('idle') } : startRecording}
+                  className={`w-full flex items-center justify-center gap-2 rounded-xl py-3.5 font-semibold text-sm cursor-pointer transition-colors ${
+                    phase === 'listening'
+                      ? 'bg-red-500/15 text-red-400 border border-red-500/30'
+                      : 'bg-gradient-to-r from-violet-600 to-fuchsia-500 text-white hover:opacity-90'
+                  }`}
+                >
+                  {phase === 'listening' ? (
+                    <><Square className="w-4 h-4" /> Остановить запись</>
+                  ) : (
+                    <><Mic className="w-4 h-4" /> Надиктовать день</>
+                  )}
+                </button>
+                {(liveText || transcript) && phase === 'listening' && (
+                  <div className="rounded-xl border border-border bg-background/60 p-3 text-sm leading-relaxed">
+                    {transcript && <span>{transcript} </span>}
+                    {liveText && <span className="text-muted-foreground">{liveText}</span>}
+                  </div>
+                )}
+                <div className="flex items-center gap-2">
+                  <div className="h-px flex-1 bg-border" />
+                  <span className="text-[10px] uppercase tracking-wider text-muted-foreground">или текстом</span>
+                  <div className="h-px flex-1 bg-border" />
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    value={manualText}
+                    onChange={(e) => setManualText(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && manualText.trim()) void send(manualText.trim()) }}
+                    placeholder="Например: заработал 30к, потратил 500 на еду…"
+                    className="flex-1 rounded-xl border border-border bg-background/60 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-violet-500/40"
+                  />
+                  <button
+                    type="button"
+                    disabled={!manualText.trim()}
+                    onClick={() => void send(manualText.trim())}
+                    className="rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-40 cursor-pointer"
+                  >
+                    Отправить
+                  </button>
+                </div>
+                {error && <div className="text-xs text-amber-400 leading-relaxed">{error}</div>}
+                <div className="text-[11px] text-muted-foreground leading-relaxed">
+                  Примеры: «потратил 1200 на продукты, завтра в 19:00 тренировка, сегодня позанимался спортом».
+                  Перед применением покажу список — вы сможете снять лишнее.
+                </div>
+              </div>
+            )}
+
+            {phase === 'thinking' && (
+              <div className="flex flex-col items-center gap-3 py-8 text-muted-foreground">
+                <Loader2 className="w-7 h-7 animate-spin text-violet-400" />
+                <div className="text-sm">Агент разбирает заметку…</div>
+                {transcript && <div className="text-xs max-h-20 overflow-y-auto text-center opacity-70">«{transcript}»</div>}
+              </div>
+            )}
+
+            {/* Превью */}
+            {phase === 'preview' && actions && (
+              <div className="space-y-4">
+                <div className="text-xs text-muted-foreground">
+                  Агент нашёл действия — снимите галочки с лишнего и нажмите «Применить».
+                </div>
+
+                {actions.tx.length > 0 && (
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                      <Wallet className="w-3.5 h-3.5" /> Финансы
+                    </div>
+                    <div className="space-y-1.5">
+                      {actions.tx.map((a, i) => (
+                        <label key={i} className="flex items-center gap-3 rounded-xl border border-border bg-background/50 px-3 py-2.5 cursor-pointer">
+                          <input type="checkbox" checked={a.on} onChange={(e) => setActions({ ...actions, tx: actions.tx.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)) })} className="accent-violet-500" />
+                          <span className={`text-sm font-semibold tabular-nums ${a.t.type === 'income' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {a.t.type === 'income' ? '+' : '−'}{fmtMoney(a.t.amount)} ₽
+                          </span>
+                          <span className="text-sm flex-1 min-w-0 truncate">{a.t.category}</span>
+                          <span className="text-[11px] text-muted-foreground shrink-0">{fmtDate(a.t.date)}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {actions.events.length > 0 && (
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                      <CalendarDays className="w-3.5 h-3.5" /> Планер
+                    </div>
+                    <div className="space-y-1.5">
+                      {actions.events.map((a, i) => (
+                        <label key={i} className="flex items-center gap-3 rounded-xl border border-border bg-background/50 px-3 py-2.5 cursor-pointer">
+                          <input type="checkbox" checked={a.on} onChange={(e) => setActions({ ...actions, events: actions.events.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)) })} className="accent-violet-500" />
+                          <span className="text-sm flex-1 min-w-0 truncate">{a.e.title}</span>
+                          <span className="text-[11px] text-muted-foreground shrink-0">{fmtDate(a.e.date)} · {a.e.start}–{a.e.end}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {actions.habits.length > 0 && (
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                      <Target className="w-3.5 h-3.5" /> Привычки
+                    </div>
+                    <div className="space-y-1.5">
+                      {actions.habits.map((a, i) => (
+                        <label key={i} className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 ${a.found ? 'border-border bg-background/50 cursor-pointer' : 'border-dashed border-border/60 opacity-60'}`}>
+                          <input
+                            type="checkbox"
+                            disabled={!a.found}
+                            checked={a.on}
+                            onChange={(e) => setActions({ ...actions, habits: actions.habits.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)) })}
+                            className="accent-violet-500"
+                          />
+                          <span className="text-sm flex-1 min-w-0 truncate">{a.h.name}</span>
+                          <span className="text-[11px] text-muted-foreground shrink-0">
+                            {a.found ? fmtDate(a.h.date) : 'нет такой привычки'}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {actions.goals.length > 0 && (
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                      <Flag className="w-3.5 h-3.5" /> Цели на год
+                    </div>
+                    <div className="space-y-1.5">
+                      {actions.goals.map((a, i) => (
+                        <label key={i} className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 ${a.found ? 'border-border bg-background/50 cursor-pointer' : 'border-dashed border-border/60 opacity-60'}`}>
+                          <input
+                            type="checkbox"
+                            disabled={!a.found}
+                            checked={a.on}
+                            onChange={(e) => setActions({ ...actions, goals: actions.goals.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)) })}
+                            className="accent-violet-500"
+                          />
+                          <span className="text-sm flex-1 min-w-0 truncate">{a.g.title}</span>
+                          <span className="text-sm font-semibold text-emerald-400 tabular-nums shrink-0">+{fmtMoney(a.g.add)} ₽</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {error && <div className="text-xs text-amber-400">{error}</div>}
+
+                <div className="flex gap-2 pt-1">
+                  <button type="button" onClick={reset} className="flex-1 rounded-xl border border-border py-2.5 text-sm font-medium cursor-pointer hover:bg-accent transition-colors">
+                    Заново
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void apply()}
+                    disabled={totalChecked === 0}
+                    className="flex-[2] flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-500 py-2.5 text-sm font-semibold text-white disabled:opacity-40 cursor-pointer hover:opacity-90 transition-opacity"
+                  >
+                    <Check className="w-4 h-4" /> Применить ({totalChecked})
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {phase === 'applying' && (
+              <div className="flex flex-col items-center gap-3 py-8 text-muted-foreground">
+                <Loader2 className="w-7 h-7 animate-spin text-violet-400" />
+                <div className="text-sm">Применяю изменения…</div>
+              </div>
+            )}
+
+            {phase === 'done' && (
+              <div className="flex flex-col items-center gap-3 py-6">
+                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400">
+                  <Check className="w-6 h-6" />
+                </span>
+                <div className="text-sm font-medium">{doneText}</div>
+                <div className="flex gap-2 w-full pt-2">
+                  <button type="button" onClick={close} className="flex-1 rounded-xl border border-border py-2.5 text-sm font-medium cursor-pointer hover:bg-accent transition-colors">
+                    Закрыть
+                  </button>
+                  <button type="button" onClick={reset} className="flex-1 rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground cursor-pointer">
+                    Ещё заметка
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
