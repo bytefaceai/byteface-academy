@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlarmClock, CalendarDays, ChevronLeft, ChevronRight, Clock, Plus, Trash2 } from 'lucide-react'
 import { CabinetLayout, PageHeader } from '@/components/CabinetLayout'
 import { Button } from '@/components/ui/button'
@@ -230,6 +230,18 @@ export default function PlannerPage() {
 
   const selEvents = eventsOfDay(selectedISO)
   const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
+  const weekScrollRef = useRef<HTMLDivElement>(null)
+
+  // в недельном виде прокручиваем ленту к текущему времени
+  useEffect(() => {
+    if (view !== 'week') return
+    const now = new Date()
+    const nowMin = now.getHours() * 60 + now.getMinutes()
+    if (nowMin >= DAY_START) {
+      const top = ((nowMin - DAY_START) / 60) * HOUR_PX - 140
+      weekScrollRef.current?.scrollTo({ top: Math.max(top, 0) })
+    }
+  }, [view])
 
   // ближайшие события (сегодня и дальше, до 4 шт)
   const upcoming = useMemo(
@@ -380,8 +392,8 @@ export default function PlannerPage() {
         <div className="grid lg:grid-cols-[2.4fr_1fr] gap-6 items-start">
           {/* Неделя: 7 колонок с лентой времени */}
           <div className="bf-card overflow-x-auto">
-            <div className="min-w-[900px]">
-              <div className="grid grid-cols-7 border-b border-border/60 sticky top-0 bg-card z-10">
+            <div className="min-w-[700px]">
+              <div className="grid grid-cols-7 border-b border-border/60 bg-card z-10">
                 {weekDays.map((d) => {
                   const isToday = sameDay(d, today)
                   const isSel = sameDay(d, selected)
@@ -410,15 +422,16 @@ export default function PlannerPage() {
                   )
                 })}
               </div>
-              <div className="grid grid-cols-7 relative">
-                <div className="absolute left-0 top-0 bottom-0 w-12 border-r border-border/60" />
-                {weekDays.map((d) => (
-                  <div key={dayISO(d)} className={cn('border-l border-border/40 first:border-l-0 min-h-[200px]', sameDay(d, selected) && 'bg-primary/[0.045]')}>
-                    <div className="pl-1 pr-1 pt-2">
-                      <DayTimeline date={d} events={eventsOfDay(dayISO(d))} compact onPick={quickAdd} />
+              <div ref={weekScrollRef} style={{ height: 560 }} className="overflow-y-auto">
+                <div className="grid grid-cols-7 relative">
+                  {weekDays.map((d) => (
+                    <div key={dayISO(d)} className={cn('border-l border-border/40 first:border-l-0', sameDay(d, selected) && 'bg-primary/[0.045]')}>
+                      <div className="pl-1 pr-1 pt-2">
+                        <DayTimeline date={d} events={eventsOfDay(dayISO(d))} compact onPick={quickAdd} />
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
             </div>
             <div className="border-t border-border/60 px-4 py-2 text-[11px] text-muted-foreground">
