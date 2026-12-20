@@ -56,6 +56,8 @@ export function VoiceAgent() {
   const [doneText, setDoneText] = useState('')
   const recRef = useRef<{ stop: () => void } | null>(null)
   const lastEndRef = useRef(0)
+  const stoppingRef = useRef(false)
+  const discardRef = useRef(false)
   const panelRef = useRef<HTMLDivElement>(null)
 
   const SR =
@@ -64,6 +66,7 @@ export function VoiceAgent() {
       : null
 
   const stopRecording = () => {
+    stoppingRef.current = true
     try { recRef.current?.stop() } catch { /* уже остановлен */ }
     recRef.current = null
   }
@@ -83,7 +86,8 @@ export function VoiceAgent() {
       const rec = new SR()
       rec.lang = 'ru-RU'
       rec.interimResults = true
-      rec.continuous = false
+      rec.continuous = true // непрерывно: режем только кнопкой «стоп», iOS не обрывает на паузе
+      stoppingRef.current = false
       let final = ''
       let lastInterim = '' // iOS часто не помечает результат как final — на стопе берём последний черновик
       rec.onresult = (ev: any) => {
@@ -102,7 +106,6 @@ export function VoiceAgent() {
         setLiveText('')
         const code = ev.error || ''
         if (code === 'aborted') {
-          // пользователь прервал — просто возвращаемся в простой
           setPhase((p) => (p === 'listening' ? 'idle' : p))
           return
         }
@@ -123,9 +126,24 @@ export function VoiceAgent() {
         recRef.current = null
         lastEndRef.current = Date.now()
         setLiveText('')
+        if (discardRef.current) {
+          discardRef.current = false
+          setPhase('idle')
+          return
+        }
         const text = (final.trim() || lastInterim.trim())
-        if (text) void send(text)
-        else setPhase((p) => (p === 'listening' ? 'idle' : p))
+        const userStopped = stoppingRef.current
+        stoppingRef.current = false
+        if (text && userStopped) {
+          void send(text)
+        } else if (text) {
+          // запись оборвалась сама (например iOS) — текст не теряем, оставляем в поле ввода
+          setManualText(text)
+          setError('Запись прервалась — дополните фразу или нажмите «Отправить».')
+          setPhase('idle')
+        } else {
+          setPhase((p) => (p === 'listening' ? 'idle' : p))
+        }
       }
       recRef.current = rec
       setPhase('listening')
@@ -274,6 +292,7 @@ export function VoiceAgent() {
   }
 
   const close = () => {
+    discardRef.current = true
     stopRecording()
     setOpen(false)
     setTimeout(reset, 200)
