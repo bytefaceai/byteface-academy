@@ -55,6 +55,7 @@ export function VoiceAgent() {
   const [actions, setActions] = useState<ActionState | null>(null)
   const [doneText, setDoneText] = useState('')
   const recRef = useRef<{ stop: () => void } | null>(null)
+  const lastEndRef = useRef(0)
   const panelRef = useRef<HTMLDivElement>(null)
 
   const SR =
@@ -75,35 +76,67 @@ export function VoiceAgent() {
       setError('Распознавание голоса недоступно в этом браузере — напишите текстом ниже.')
       return
     }
-    const rec = new SR()
-    rec.lang = 'ru-RU'
-    rec.interimResults = true
-    rec.continuous = false
-    let final = ''
-    rec.onresult = (ev: any) => {
-      let interim = ''
-      for (let i = ev.resultIndex; i < ev.results.length; i++) {
-        if (ev.results[i].isFinal) final += ev.results[i][0].transcript
-        else interim += ev.results[i][0].transcript
+    // iOS не даёт перезапустить микрофон сразу после остановки — ждём немного
+    const wait = Math.max(0, 500 - (Date.now() - lastEndRef.current))
+    const begin = () => {
+      if (recRef.current) return
+      const rec = new SR()
+      rec.lang = 'ru-RU'
+      rec.interimResults = true
+      rec.continuous = false
+      let final = ''
+      rec.onresult = (ev: any) => {
+        let interim = ''
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          if (ev.results[i].isFinal) final += ev.results[i][0].transcript
+          else interim += ev.results[i][0].transcript
+        }
+        setLiveText(interim)
+        setTranscript(final)
       }
-      setLiveText(interim)
-      setTranscript(final)
+      rec.onerror = (ev: any) => {
+        recRef.current = null
+        lastEndRef.current = Date.now()
+        setLiveText('')
+        const code = ev.error || ''
+        if (code === 'aborted') {
+          // пользователь прервал — просто возвращаемся в простой
+          setPhase((p) => (p === 'listening' ? 'idle' : p))
+          return
+        }
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          setError('Нет доступа к микрофону. Разрешите запись в настройках браузера или напишите текстом.')
+        } else if (code === 'no-speech') {
+          setError('Не расслышал речь — попробуйте ближе к микрофону или напишите текстом.')
+          setPhase('idle')
+          return
+        } else if (code === 'network') {
+          setError('Голосовое распознавание требует сеть. Проверьте интернет или напишите текстом.')
+        } else {
+          setError(`Ошибка микрофона (${code}) — попробуйте ещё раз или напишите текстом.`)
+        }
+        setPhase('idle')
+      }
+      rec.onend = () => {
+        recRef.current = null
+        lastEndRef.current = Date.now()
+        setLiveText('')
+        const text = final.trim()
+        if (text) void send(text)
+        else setPhase((p) => (p === 'listening' ? 'idle' : p))
+      }
+      recRef.current = rec
+      setPhase('listening')
+      try {
+        rec.start()
+      } catch {
+        recRef.current = null
+        setPhase('idle')
+        setError('Микрофон занят — подождите секунду и повторите.')
+      }
     }
-    rec.onerror = (ev: any) => {
-      setError(ev.error === 'not-allowed' ? 'Нет доступа к микрофону. Разрешите запись в настройках браузера или напишите текстом.' : `Ошибка микрофона: ${ev.error}`)
-      setPhase('idle')
-      recRef.current = null
-    }
-    rec.onend = () => {
-      recRef.current = null
-      setLiveText('')
-      const text = final.trim()
-      if (text) void send(text)
-      else setPhase((p) => (p === 'listening' ? 'idle' : p))
-    }
-    recRef.current = rec
-    setPhase('listening')
-    rec.start()
+    if (wait > 0) setTimeout(begin, wait)
+    else begin()
   }
 
   const send = async (text: string) => {
@@ -264,7 +297,18 @@ export function VoiceAgent() {
       {/* Плавающая кнопка-микрофон */}
       <button
         type="button"
-        onClick={() => (open ? close() : (setOpen(true), reset()))}
+        onClick={() => {
+          if (phase === 'listening') {
+            // во время записи кнопка только останавливает запись, окно не закрывает
+            stopRecording()
+            return
+          }
+          if (open) close()
+          else {
+            reset()
+            setOpen(true)
+          }
+        }}
         className="fixed bottom-5 right-5 z-50 group cursor-pointer"
         aria-label="Голосовой агент"
         title="Голосовой агент: надиктуйте день"
