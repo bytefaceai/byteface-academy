@@ -33,3 +33,10 @@ check*.mjs
 # скриншоты для дизайн-аудита
 shots/
 shots.mjs
+
+# api: секреты и генерируемые файлы
+api/node_modules/
+api/config.local.mjs
+api/voice-test.mjs
+api/tg-menu.json
+api/dist/

@@ -1,0 +1,8 @@
+name = "bfa-api"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+account_id = "3e2d94d4d858f6c899609b96f4908a5d"
+
+kv_namespaces = [
+  { binding = "BFA", id = "b9d952a92f794ab99fe3752f76511c8e" }
+]
