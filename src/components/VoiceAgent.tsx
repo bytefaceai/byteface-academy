@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Mic, Square, Check, X, Loader2, Sparkles, CalendarDays, Target, Wallet, Flag } from 'lucide-react'
+import { Mic, Square, Check, X, Loader2, Sparkles, CalendarDays, Target, Wallet, Flag, Pencil } from 'lucide-react'
 import { aiParse, getLastSyncKeyError, getWorkerSyncKey, pushWorkerTransaction, requestWorkerSyncKey, setWorkerSyncKey, type AiAction } from '@/lib/api'
 import { genId } from '@/store/AppStore'
 
@@ -207,6 +207,42 @@ export function VoiceAgent() {
     }
   }
 
+  const toggleTxType = (i: number) => {
+    if (!actions) return
+    setActions({
+      ...actions,
+      tx: actions.tx.map((x, j) => (j === i ? { ...x, t: { ...x.t, type: x.t.type === 'income' ? 'expense' : 'income' } } : x)),
+    })
+  }
+
+  const editTx = (i: number) => {
+    if (!actions) return
+    const t = actions.tx[i].t
+    const amountStr = window.prompt('Сумма:', String(t.amount))
+    if (amountStr === null) return
+    const amount = Math.round(Number(amountStr.replace(/\s/g, '').replace(',', '.')) * 100) / 100
+    if (!Number.isFinite(amount) || amount <= 0) return
+    const cat = window.prompt('Категория:', t.category)
+    if (cat === null) return
+    setActions({
+      ...actions,
+      tx: actions.tx.map((x, j) => (j === i ? { ...x, t: { ...x.t, amount, category: cat.trim().slice(0, 40) || t.category } } : x)),
+    })
+  }
+
+  const editEventTitle = (i: number) => {
+    if (!actions) return
+    const e = actions.events[i].e
+    const title = window.prompt('Название события:', e.title)
+    if (title === null) return
+    const trimmed = title.trim().slice(0, 80)
+    if (!trimmed) return
+    setActions({
+      ...actions,
+      events: actions.events.map((x, j) => (j === i ? { ...x, e: { ...x.e, title: trimmed } } : x)),
+    })
+  }
+
   const apply = async () => {
     if (!actions) return
     setPhase('applying')
@@ -355,7 +391,7 @@ export function VoiceAgent() {
             </span>
             <div className="flex-1 min-w-0">
               <div className="text-sm font-semibold">Голосовой агент</div>
-              <div className="text-[11px] text-muted-foreground truncate">Надиктуйте — сам разложу по разделам · v5</div>
+              <div className="text-[11px] text-muted-foreground truncate">Надиктуйте — сам разложу по разделам · v6</div>
             </div>
             <button type="button" onClick={close} className="text-muted-foreground hover:text-foreground cursor-pointer p-1" aria-label="Закрыть">
               <X className="w-4 h-4" />
@@ -429,7 +465,7 @@ export function VoiceAgent() {
             {phase === 'preview' && actions && (
               <div className="space-y-4">
                 <div className="text-xs text-muted-foreground">
-                  Агент нашёл действия — снимите галочки с лишнего и нажмите «Применить».
+                  Агент нашёл действия — снимите галочки с лишнего, тапните по строке, чтобы поправить сумму, категорию или тип (ДОХ/РАСХ).
                 </div>
 
                 {actions.tx.length > 0 && (
@@ -439,14 +475,30 @@ export function VoiceAgent() {
                     </div>
                     <div className="space-y-1.5">
                       {actions.tx.map((a, i) => (
-                        <label key={i} className="flex items-center gap-3 rounded-xl border border-border bg-background/50 px-3 py-2.5 cursor-pointer">
-                          <input type="checkbox" checked={a.on} onChange={(e) => setActions({ ...actions, tx: actions.tx.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)) })} className="accent-violet-500" />
-                          <span className={`text-sm font-semibold tabular-nums ${a.t.type === 'income' ? 'text-emerald-400' : 'text-rose-400'}`}>
-                            {a.t.type === 'income' ? '+' : '−'}{fmtMoney(a.t.amount)} ₽
-                          </span>
-                          <span className="text-sm flex-1 min-w-0 truncate">{a.t.category}</span>
-                          <span className="text-[11px] text-muted-foreground shrink-0">{fmtDate(a.t.date)}</span>
-                        </label>
+                        <div key={i} className="flex items-center gap-2 rounded-xl border border-border bg-background/50 px-3 py-2">
+                          <input type="checkbox" checked={a.on} onChange={(e) => setActions({ ...actions, tx: actions.tx.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)) })} className="accent-violet-500 shrink-0" />
+                          <button
+                            type="button"
+                            onClick={() => toggleTxType(i)}
+                            title="Сменить тип (доход/расход)"
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold cursor-pointer shrink-0 transition-colors ${a.t.type === 'income' ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'}`}
+                          >
+                            {a.t.type === 'income' ? 'ДОХ' : 'РАСХ'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => editTx(i)}
+                            title="Изменить сумму и категорию"
+                            className="flex items-center gap-1.5 min-w-0 cursor-pointer text-left"
+                          >
+                            <span className={`text-sm font-semibold tabular-nums ${a.t.type === 'income' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                              {a.t.type === 'income' ? '+' : '−'}{fmtMoney(a.t.amount)} ₽
+                            </span>
+                            <span className="text-sm truncate">{a.t.category}</span>
+                            <Pencil className="w-3 h-3 text-muted-foreground shrink-0" />
+                          </button>
+                          <span className="text-[11px] text-muted-foreground shrink-0 ml-auto">{fmtDate(a.t.date)}</span>
+                        </div>
                       ))}
                     </div>
                   </div>
@@ -459,13 +511,21 @@ export function VoiceAgent() {
                     </div>
                     <div className="space-y-1.5">
                       {actions.events.map((a, i) => (
-                        <label key={i} className="flex items-center gap-3 rounded-xl border border-border bg-background/50 px-3 py-2.5 cursor-pointer">
+                        <div key={i} className="flex items-center gap-3 rounded-xl border border-border bg-background/50 px-3 py-2.5">
                           <input type="checkbox" checked={a.on} onChange={(e) => setActions({ ...actions, events: actions.events.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)) })} className="accent-violet-500" />
-                          <span className="text-sm flex-1 min-w-0 truncate">{a.e.title}</span>
+                          <button
+                            type="button"
+                            onClick={() => editEventTitle(i)}
+                            title="Изменить название"
+                            className="flex items-center gap-1.5 min-w-0 cursor-pointer text-left flex-1"
+                          >
+                            <span className="text-sm truncate">{a.e.title}</span>
+                            <Pencil className="w-3 h-3 text-muted-foreground shrink-0" />
+                          </button>
                           <span className="text-[11px] text-muted-foreground shrink-0">
                             {fmtDate(a.e.date)}{a.e.start ? ` · ${a.e.start}–${a.e.end}` : ' · весь день'}
                           </span>
-                        </label>
+                        </div>
                       ))}
                     </div>
                   </div>
