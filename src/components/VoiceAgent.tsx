@@ -115,7 +115,14 @@ export function VoiceAgent() {
         key = await requestWorkerSyncKey()
         setWorkerSyncKey(key)
       }
-      if (!key) throw new Error('Нет ключа синхронизации — откройте раздел «Финансы», затем повторите.')
+      if (!key) {
+        const inMiniApp = Boolean((window as any).Telegram?.WebApp?.initData)
+        throw new Error(
+          inMiniApp
+            ? 'Сервер синхронизации не отвечает — проверьте интернет и повторите.'
+            : 'Ключ синхронизации выдаётся при входе через бота: откройте @Bytefacegg_bot → «🎓 Открыть академию» — агент заработает сразу.',
+        )
+      }
       const res = await aiParse(key, text)
       const habits = readJSON<Array<{ id: string; name: string }>>('bfa-habits-v1', [])
       const goals = readJSON<Array<{ id: string; title: string }>>('bfa-goals-v1', [])

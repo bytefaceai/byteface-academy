@@ -55,10 +55,12 @@ export async function verifyTelegramLogin(tg: Record<string, unknown>): Promise<
 /** Персональный ключ синхронизации (выдаётся один раз, живёт вечно). */
 export async function requestWorkerSyncKey(): Promise<string | null> {
   const tg = getTgPayload()
-  if (!tg) return null
+  const initData: string | undefined = (window as any).Telegram?.WebApp?.initData || undefined
+  // Достаточно либо подписанного payload Login Widget, либо initData Mini App
+  // (открыто внутри Telegram) — последний свежий при каждом открытии из бота.
+  if (!tg && !initData) return null
   try {
-    const initData: string | undefined = (window as any).Telegram?.WebApp?.initData || undefined
-    const res = await call('/api/key', { method: 'POST', body: JSON.stringify({ tg, ...(initData ? { initData } : {}) }) })
+    const res = await call('/api/key', { method: 'POST', body: JSON.stringify({ ...(tg ? { tg } : {}), ...(initData ? { initData } : {}) }) })
     if (!res.ok) return null
     const data = (await res.json()) as { key?: string }
     return data.key ?? null
