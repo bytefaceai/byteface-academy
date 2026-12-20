@@ -130,7 +130,7 @@ export default function LoginPage() {
 
           {TG_BOT_NAME ? (
             <div className="space-y-3">
-              <div ref={widgetRef} className="[&>iframe]:w-full" />
+              <div ref={widgetRef} className="flex justify-center [&>iframe]:!w-full [&>iframe]:max-w-[340px]" />
               <p className="text-xs text-muted-foreground text-center">
                 Подтягиваем имя, юзернейм и фото из вашего профиля Telegram.
                 Впервые здесь? Аккаунт создастся автоматически после входа.

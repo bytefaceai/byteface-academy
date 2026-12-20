@@ -111,7 +111,7 @@ export function CabinetLayout({ children }: { children: ReactNode }) {
     <div className="min-h-dvh flex">
       <div className="bf-atmosphere" aria-hidden />
       {/* Desktop sidebar */}
-      <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-sidebar-border bg-gradient-to-b from-sidebar-background via-sidebar-background to-background p-4 sticky top-0 h-screen">
+      <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar-background p-4 sticky top-0 h-screen">
         <div className="px-2 pt-1 pb-6">
           <Logo />
         </div>
