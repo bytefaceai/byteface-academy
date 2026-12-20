@@ -68,17 +68,17 @@ export default function SubscriptionPage() {
             )}
           </div>
 
-          <div className="text-3xl font-bold">100 ₽ <span className="text-base font-medium text-muted-foreground">/ 30 дней</span></div>
+          <div className="text-3xl font-bold">100 ₽ <span className="text-base font-medium text-muted-foreground">/ мес, автопродление</span></div>
 
           {sub ? (
             <dl className="text-sm space-y-2.5">
               <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Начало периода</dt><dd>{formatDate(sub.startedAt)}</dd></div>
               <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Доступ до</dt><dd className={cn('font-semibold', !active && 'text-destructive')}>{formatDate(sub.endsAt)}</dd></div>
-              <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Способ</dt><dd>{sub.source === 'manual' ? 'Включено администратором' : 'Оплата картой'}</dd></div>
+              <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Способ</dt><dd>{sub.source === 'manual' ? 'Включено администратором' : 'Подписка Tribute (карта / СБП)'}</dd></div>
             </dl>
           ) : (
             <p className="text-sm text-muted-foreground">
-              Подписка ещё не оформлена. После оплаты откроются все 10 направлений.
+              Подписка ещё не оформлена. После оплаты откроются все 10 направлений — оплата картой или СБП напрямую в рублях, без наценки за Stars.
             </p>
           )}
 

@@ -72,12 +72,12 @@ export function PayDialog({ userId, payUrl, trigger }: { userId: string; payUrl?
           <>
             <DialogHeader>
               <DialogTitle>Оплата подписки Lite</DialogTitle>
-              <DialogDescription>100 ₽ за 30 дней доступа ко всем 10 направлениям</DialogDescription>
+              <DialogDescription>Подписка 100 ₽/мес с автопродлением — доступ ко всем 10 направлениям. Оплата картой или СБП напрямую в рублях.</DialogDescription>
             </DialogHeader>
             <div className="space-y-4 pt-2">
               <div className="bf-card p-4 text-sm space-y-2">
-                <div className="flex justify-between"><span className="text-muted-foreground">Тариф</span><span className="font-medium">Lite, 30 дней</span></div>
-                <div className="flex justify-between"><span className="text-muted-foreground">К оплате</span><span className="font-bold">100 ₽</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Тариф</span><span className="font-medium">Lite, помесячно</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">К оплате</span><span className="font-bold">100 ₽ / мес</span></div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Провайдер</span>
                   <span className="font-medium">{payUrl ? 'Tribute' : 'Демо-эквайринг'}</span>
