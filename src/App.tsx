@@ -5,6 +5,7 @@ import Snowfall from '@/components/Snowfall'
 import { useStore } from '@/store/AppStore'
 import type { ReactNode } from 'react'
 import LoginPage from '@/pages/LoginPage'
+import HomePage from '@/pages/HomePage'
 import DirectionsPage from '@/pages/DirectionsPage'
 import DirectionPage from '@/pages/DirectionPage'
 import LessonPage from '@/pages/LessonPage'
@@ -81,7 +82,7 @@ export default function App() {
       <Snowfall />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/" element={<RequireAuth><DirectionsPage /></RequireAuth>} />
+        <Route path="/" element={<RequireAuth><HomePage /></RequireAuth>} />
         <Route path="/directions" element={<RequireAuth><DirectionsPage /></RequireAuth>} />
         <Route path="/directions/:id" element={<RequireAuth><DirectionPage /></RequireAuth>} />
         <Route path="/lessons/:id" element={<RequireAuth><LessonPage /></RequireAuth>} />

@@ -1,13 +1,14 @@
 import { useEffect, type ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router'
 import {
-  BookOpen, CalendarDays, ChevronLeft, CreditCard, Flag, LayoutGrid, LogOut, Menu, PiggyBank, ShieldCheck, Target, Users, Wallet, LayoutDashboard, Tag,
+  BookOpen, CalendarDays, ChevronLeft, CreditCard, Flag, Home, LayoutGrid, LogOut, Menu, PiggyBank, ShieldCheck, Target, Users, Wallet, LayoutDashboard, Tag,
 } from 'lucide-react'
 import { Logo } from '@/components/Logo'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { useStore } from '@/store/AppStore'
 import { fetchEntitlement, getWorkerSyncKey, requestWorkerSyncKey, setWorkerSyncKey } from '@/lib/api'
+import { collectRawStats, computeXp, levelOf } from '@/lib/gamification'
 import { cn } from '@/lib/utils'
 
 function NavItems({ onNavigate }: { onNavigate?: () => void }) {
@@ -28,6 +29,9 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
 
   return (
     <nav className="flex flex-col gap-1 flex-1">
+      <NavLink to="/" end className={itemCls} onClick={onNavigate}>
+        <Home className="w-4 h-4" /> Главная
+      </NavLink>
       <NavLink to="/directions" className={itemCls} onClick={onNavigate}>
         <LayoutGrid className="w-4 h-4" /> Направления
       </NavLink>
@@ -91,6 +95,17 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium truncate">{currentUser?.name}</div>
           <div className="text-xs text-muted-foreground truncate">@{currentUser?.username}</div>
+          {(() => {
+            const lvl = levelOf(computeXp(collectRawStats()))
+            return (
+              <div className="flex items-center gap-1.5 mt-1">
+                <span className="rounded-full bg-primary/15 text-primary text-[9px] font-bold px-1.5 py-px tabular-nums">Ур. {lvl.level}</span>
+                <div className="flex-1 h-1 min-w-[40px] rounded-full bg-white/5 overflow-hidden">
+                  <div className="h-full rounded-full bg-gradient-to-r from-primary to-[#f472b6]" style={{ width: `${lvl.pct}%` }} />
+                </div>
+              </div>
+            )
+          })()}
         </div>
         <button
           type="button"

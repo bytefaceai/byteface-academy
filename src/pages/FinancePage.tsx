@@ -99,6 +99,7 @@ function SyncGuide({ syncKey, onClose }: { syncKey: string; onClose: () => void 
 export default function FinancePage() {
   const { currentUser } = useStore()
   const [localTxs, setLocalTxs] = useLocalState<Tx[]>('bfa-finance-v1', [])
+  const [budgets, setBudgets] = useLocalState<Record<string, number>>('bfa-budgets-v1', {})
   const [syncKey, setSyncKey] = useState<string | null>(() => getWorkerSyncKey())
   const [remoteTxs, setRemoteTxs] = useState<Tx[] | null>(null)
   const [syncError, setSyncError] = useState<string | null>(null)
@@ -559,8 +560,7 @@ export default function FinancePage() {
           {/* Структура расходов: пончик + легенда */}
           {donut.length > 0 && (
             <div className="pt-4 border-t border-border/60">
-              <div className="font-bold text-sm mb-2">Куда уходят деньги</div>
-              <div className="flex items-center gap-4">
+              <div className="font-bold text-sm mb-2">Куда уходят деньги</div>              <div className="flex items-center gap-4">
                 <div className="w-[130px] h-[130px] shrink-0">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
@@ -591,6 +591,68 @@ export default function FinancePage() {
               </div>
             </div>
           )}
+
+          {/* Лимиты бюджета по категориям */}
+          {(() => {
+            const cats = [...new Set([...Object.keys(budgets), ...byCategory.map(([name]) => name)])]
+            if (cats.length === 0) return null
+            const setLimit = (cat: string, v: number) =>
+              setBudgets((prev) => {
+                const next = { ...prev }
+                if (v > 0) next[cat] = v
+                else delete next[cat]
+                return next
+              })
+            return (
+              <div className="pt-4 border-t border-border/60">
+                <div className="font-bold text-sm mb-2">Лимиты на месяц</div>
+                <div className="space-y-2.5">
+                  {cats.map((cat) => {
+                    const spent = byCategory.find(([n]) => n === cat)?.[1] ?? 0
+                    const limit = budgets[cat]
+                    const pct = limit ? Math.round((spent / limit) * 100) : null
+                    const over = pct !== null && pct > 100
+                    const hot = pct !== null && !over && pct >= 85
+                    return (
+                      <div key={cat}>
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="w-2.5 h-2.5 rounded-[3px] shrink-0" style={{ background: CATEGORY_COLORS[cat] ?? '#94a3b8' }} />
+                          <span className="truncate text-muted-foreground">{cat}</span>
+                          <span className={cn('ml-auto tabular-nums font-semibold shrink-0', over ? 'text-red-300' : hot ? 'text-amber-300' : '')}>
+                            {fmt(spent)}
+                            {limit ? ` / ${fmt(limit)}` : ''}
+                            {pct !== null && <span className="opacity-70 font-normal"> · {pct}%</span>}
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="лимит"
+                            value={limit ?? ''}
+                            onChange={(e) => setLimit(cat, Math.max(0, Number(e.target.value) || 0))}
+                            aria-label={`Лимит на ${cat}`}
+                            className="w-20 h-7 rounded-md border border-border bg-background/60 px-2 text-xs tabular-nums focus:outline-none focus:border-primary/50"
+                          />
+                        </div>
+                        {limit ? (
+                          <div className="mt-1 ml-[18px] h-1.5 rounded-full bg-white/5 overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-all"
+                              style={{
+                                width: `${Math.min(pct ?? 0, 100)}%`,
+                                background: over ? '#f87171' : hot ? '#fbbf24' : (CATEGORY_COLORS[cat] ?? '#94a3b8'),
+                                boxShadow: over || hot ? `0 0 8px ${over ? '#f87171' : '#fbbf24'}88` : undefined,
+                              }}
+                            />
+                          </div>
+                        ) : null}
+                      </div>
+                    )
+                  })}
+                </div>
+                <p className="text-[10px] text-muted-foreground mt-2">Введите лимит ₽ — полоса пожелтеет при 85% и покраснеет при перерасходе.</p>
+              </div>
+            )
+          })()}
         </div>
       </div>
 
