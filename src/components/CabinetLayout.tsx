@@ -33,7 +33,7 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
         <Home className="w-4 h-4" /> Главная
       </NavLink>
       <NavLink to="/directions" className={itemCls} onClick={onNavigate}>
-        <LayoutGrid className="w-4 h-4" /> Направления
+        <LayoutGrid className="w-4 h-4" /> Академия
       </NavLink>
       <NavLink to="/subscription" className={itemCls} onClick={onNavigate}>
         <CreditCard className="w-4 h-4" /> Подписка

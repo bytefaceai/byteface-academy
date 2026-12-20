@@ -1,0 +1,10 @@
+import { chromium } from 'playwright-core'
+const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true })
+const mob = await browser.newPage()
+await mob.setViewportSize({ width: 390, height: 844 })
+await mob.goto('https://bytefaceai.github.io/byteface-academy/login', { waitUntil: 'load' })
+await mob.waitForTimeout(4000)
+await mob.screenshot({ path: 'shots/fix-login-prod-mobile.png' })
+await mob.close()
+await browser.close()
+console.log('done')

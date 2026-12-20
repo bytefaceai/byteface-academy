@@ -21,6 +21,16 @@ const GOAL_COLORS = [
 
 const UNITS = ['₽', '%', 'кг', 'км', 'часов', 'раз', 'шт', '']
 
+/** Шаблоны целей — подсказывают, с чего начать. */
+const GOAL_TEMPLATES: Array<{ title: string; color: string; target: number | null; unit: string }> = [
+  { title: 'Подушка безопасности', color: '#22d3ee', target: 100000, unit: '₽' },
+  { title: 'Прочитать 12 книг', color: '#fbbf24', target: 12, unit: 'шт' },
+  { title: 'Пробежать полумарафон', color: '#a78bfa', target: 21, unit: 'км' },
+  { title: 'Сбросить 5 кг', color: '#f472b6', target: 5, unit: 'кг' },
+  { title: 'Сходить в 10 походов', color: '#34d399', target: 10, unit: 'раз' },
+  { title: 'Выучить английский до уровня B2', color: '#60a5fa', target: null, unit: '' },
+]
+
 type Status = 'active' | 'done' | 'overdue'
 
 interface Goal {
@@ -194,6 +204,13 @@ export default function GoalsPage() {
 
   const remove = (id: string) => setGoals((prev) => prev.filter((g) => g.id !== id))
 
+  // Дедлайн шаблонных целей — конец текущего года
+  const yearEnd = `${new Date().getFullYear()}-12-31`
+  const addFromTemplate = (t: (typeof GOAL_TEMPLATES)[number]) => {
+    if (goals.some((g) => g.title.toLowerCase() === t.title.toLowerCase())) return
+    setGoals((prev) => [...prev, { id: genId('goal'), title: t.title, color: t.color, deadline: yearEnd, target: t.target, unit: t.unit, current: 0 }])
+  }
+
   // сортировка: просроченные первыми, потом по дедлайну, выполненные в конец
   const sorted = useMemo(() => {
     return [...goals].sort((a, b) => {
@@ -229,6 +246,36 @@ export default function GoalsPage() {
           </Button>
         }
       />
+
+      {/* Шаблоны целей */}
+      <div className="bf-card p-4 mb-5">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-3">
+          Идеи для целей — нажмите, чтобы добавить
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          {GOAL_TEMPLATES.map((t) => {
+            const added = goals.some((g) => g.title.toLowerCase() === t.title.toLowerCase())
+            return (
+              <button
+                key={t.title}
+                type="button"
+                onClick={() => addFromTemplate(t)}
+                disabled={added}
+                className={cn(
+                  'rounded-xl border px-3.5 py-2 text-sm font-medium transition-all cursor-pointer inline-flex items-center gap-2',
+                  added
+                    ? 'border-emerald-400/30 bg-emerald-400/[0.07] text-emerald-300 opacity-70 cursor-default'
+                    : 'border-border bg-background/40 hover:border-primary/50 hover:text-primary hover:shadow-[0_0_16px_-6px_hsl(272,90%,60%/0.6)]',
+                )}
+              >
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ background: t.color, boxShadow: `0 0 8px ${t.color}66` }} />
+                {t.title}
+                {added && <CheckCircle2 className="w-3.5 h-3.5" />}
+              </button>
+            )
+          })}
+        </div>
+      </div>
 
       {goals.length > 0 && (
         <>

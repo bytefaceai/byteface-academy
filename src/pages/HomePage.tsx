@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { ArrowRight, BookOpen, CalendarDays, Check, Flame, Flag, Sparkles, Star, Target, Zap } from 'lucide-react'
 import { CabinetLayout } from '@/components/CabinetLayout'
+import { SyncPanel } from '@/components/SyncPanel'
 import { ACHIEVEMENTS, collectRawStats, computeXp, evaluateAchievements, levelOf, studyStreak } from '@/lib/gamification'
 import { dayISO, formatDayLong, weekdayShort } from '@/lib/dates'
 import { useStore } from '@/store/AppStore'
@@ -87,6 +88,17 @@ export default function HomePage() {
       {/* Приветствие + уровень */}
       <div className="bf-card px-6 py-5 mb-5 relative overflow-hidden">
         <div className="flex items-center gap-5 flex-wrap relative">
+          {currentUser?.photoUrl ? (
+            <img
+              src={currentUser.photoUrl}
+              alt={currentUser.name}
+              className="w-14 h-14 rounded-2xl object-cover shrink-0 border border-border shadow-[0_0_24px_-6px_hsl(272,90%,60%/0.6)]"
+            />
+          ) : (
+            <div className="w-14 h-14 rounded-2xl bg-primary/15 text-primary border border-primary/30 flex items-center justify-center font-display font-bold text-xl shrink-0">
+              {firstName.slice(0, 1).toUpperCase()}
+            </div>
+          )}
           <div className="min-w-0 flex-1">
             <div className="text-xs text-muted-foreground uppercase tracking-widest">{weekdayShort(today)}, {formatDayLong(today)}</div>
             <h1 className="font-display font-bold text-2xl sm:text-3xl mt-1">
@@ -216,7 +228,7 @@ export default function HomePage() {
             <div className="flex items-center gap-2 font-bold">
               <BookOpen className="w-4 h-4 text-primary" /> Учёба
             </div>
-            <Link to="/directions" className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1">направления <ArrowRight className="w-3 h-3" /></Link>
+            <Link to="/directions" className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1">академия <ArrowRight className="w-3 h-3" /></Link>
           </div>
           {directions.length === 0 ? (
             <div className="text-sm text-muted-foreground py-4">Направления появятся совсем скоро.</div>
@@ -272,6 +284,11 @@ export default function HomePage() {
             </div>
           )}
         </div>
+      </div>
+
+      {/* Синхронизация с ботом */}
+      <div className="mt-4 mb-4">
+        <SyncPanel />
       </div>
 
       {/* Достижения */}

@@ -1,23 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  ArrowDownLeft, ArrowUpRight, CalendarClock, ChevronLeft, ChevronRight, Cloud, CloudOff, PiggyBank, Plus, RefreshCw, Send, Smartphone, Sparkles, Trash2, X,
+  ArrowDownLeft, ArrowUpRight, CalendarClock, ChevronLeft, ChevronRight, Cloud, Flag, PiggyBank, Plus, Sparkles, Trash2, Trophy,
 } from 'lucide-react'
 import {
   Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import { CabinetLayout, PageHeader } from '@/components/CabinetLayout'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useLocalState } from '@/hooks/use-local-state'
 import { addMonths, MONTHS_GEN, MONTHS_NOM } from '@/lib/dates'
 import {
-  API_URL, deleteWorkerTransaction, getWorkerSyncKey, listWorkerTransactions,
-  pushWorkerTransaction, requestWorkerSyncKey, setWorkerSyncKey,
+  deleteWorkerTransaction, getWorkerSyncKey, listWorkerTransactions, pushWorkerTransaction,
 } from '@/lib/api'
-import { genId, useStore } from '@/store/AppStore'
+import { genId } from '@/store/AppStore'
 import { cn } from '@/lib/utils'
 
 const CYAN = '#22d3ee'
@@ -59,55 +57,23 @@ interface Tx {
 
 const fmt = (n: number) => `${n.toLocaleString('ru-RU')} ₽`
 
-/** Как добавлять операции с телефона: через бота или команду iPhone. */
-function SyncGuide({ syncKey, onClose }: { syncKey: string; onClose: () => void }) {
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-xl max-h-[85vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Добавление операций с телефона</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-4 py-2 text-sm leading-relaxed">
-          <p className="text-muted-foreground">
-            Проще всего — через бота: операция сама появится в «Финансах» в течение 30 секунд,
-            страница подтягивает её автоматически.
-          </p>
-          <ol className="list-decimal list-inside space-y-2">
-            <li>Откройте бота <b>@Bytefacegg_bot</b> в Telegram.</li>
-            <li>Напишите <b>«500 еда»</b> — это расход 500 ₽ на еду.</li>
-            <li>Напишите <b>«+20000 зарплата»</b> — это доход (плюс в начале).</li>
-          </ol>
-
-          <div className="rounded-lg border border-border bg-background/40 p-3 space-y-2 text-xs">
-            <div className="font-medium text-sm">Для продвинутых: команда на iPhone</div>
-            <div>В приложении <b>«Команды»</b> создайте команду: «Запросить ввод» (число) → «Получить содержимое URL»:</div>
-            <ul className="list-disc list-inside ml-2 space-y-1">
-              <li>Метод: <b>POST</b></li>
-              <li>URL: <code className="break-all">{API_URL}/api/tx?key={syncKey}</code></li>
-              <li>Заголовок: <code>Content-Type: application/json</code></li>
-              <li>Тело (JSON): <code>{'{"type":"expense","amount":500,"category":"Еда"}'}</code></li>
-            </ul>
-            <div className="text-muted-foreground">Ваш ключ синхронизации:</div>
-            <code className="block rounded bg-muted/60 p-2 break-all">{syncKey}</code>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
+/** Ближайшая финансовая цель: задаётся один раз, убирается только после достижения. */
+interface FinGoal {
+  title: string
+  target: number
 }
 
 export default function FinancePage() {
-  const { currentUser } = useStore()
   const [localTxs, setLocalTxs] = useLocalState<Tx[]>('bfa-finance-v1', [])
   const [budgets, setBudgets] = useLocalState<Record<string, number>>('bfa-budgets-v1', {})
+  const [finGoal, setFinGoal] = useLocalState<FinGoal | null>('bfa-fin-goal-v1', null)
   const [syncKey, setSyncKey] = useState<string | null>(() => getWorkerSyncKey())
   const [remoteTxs, setRemoteTxs] = useState<Tx[] | null>(null)
   const [syncError, setSyncError] = useState<string | null>(null)
   const [syncing, setSyncing] = useState(false)
-  const [guideOpen, setGuideOpen] = useState(false)
-  const [connecting, setConnecting] = useState(false)
+  const [fgTitle, setFgTitle] = useState('')
+  const [fgTarget, setFgTarget] = useState('')
 
-  const hasTg = !!currentUser?.telegramId
   const txs = syncKey ? remoteTxs : localTxs
   const today = new Date()
   const [anchor, setAnchor] = useState(() => new Date())
@@ -199,28 +165,6 @@ export default function FinancePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncKey])
 
-  const enableSync = async () => {
-    setConnecting(true)
-    setSyncError(null)
-    try {
-      const key = await requestWorkerSyncKey()
-      if (!key) {
-        setSyncError('Не получилось включить синхронизацию. Выйдите из кабинета и войдите заново через Telegram.')
-        return
-      }
-      setWorkerSyncKey(key)
-      setSyncKey(key)
-    } finally {
-      setConnecting(false)
-    }
-  }
-
-  const disableSync = () => {
-    setWorkerSyncKey(null)
-    setSyncKey(null)
-    setRemoteTxs(null)
-  }
-
   const switchType = (t: 'income' | 'expense') => {
     setType(t)
     setCategory(CATEGORIES[t][0])
@@ -272,48 +216,91 @@ export default function FinancePage() {
         }
       />
 
-      {/* Блок синхронизации */}
-      {syncKey ? (
-        <div className="bf-card p-4 mb-5 flex items-center gap-3 flex-wrap">
-          <Send className="w-5 h-5 text-primary shrink-0" />
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium">Синхронизация с ботом работает</div>
-            <div className="text-xs text-muted-foreground">
-              Пишите боту @Bytefacegg_bot «500 еда» — операция появится здесь в течение 30 секунд.
-              {syncing && ' Загрузка…'}
-            </div>
-          </div>
-          <Button variant="outline" size="sm" onClick={() => reloadRemote(syncKey)} disabled={syncing}>
-            <RefreshCw className={cn('w-3.5 h-3.5', syncing && 'animate-spin')} /> Обновить
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => setGuideOpen(true)}>
-            <Smartphone className="w-3.5 h-3.5" /> С телефона
-          </Button>
-          <Button variant="ghost" size="sm" onClick={disableSync} className="text-muted-foreground">
-            <X className="w-3.5 h-3.5" /> Отключить
-          </Button>
-        </div>
-      ) : hasTg ? (
-        <div className="bf-card p-4 mb-5">
-          <div className="flex items-start gap-3 flex-wrap">
-            <CloudOff className="w-5 h-5 text-muted-foreground shrink-0 mt-0.5" />
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium">Синхронизация с телефоном выключена</div>
-              <div className="text-xs text-muted-foreground mt-0.5 mb-3">
-                Включите её — и операции из Telegram-бота будут сами появляться в этом разделе.
+      {/* Ближайшая финансовая цель */}
+      {finGoal ? (
+        (() => {
+          const savedAll = (txs ?? []).filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0)
+            - (txs ?? []).filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
+          const pct = finGoal.target > 0 ? Math.min(100, Math.round((savedAll / finGoal.target) * 100)) : 0
+          const reached = pct >= 100
+          return (
+            <div className={cn('bf-card p-4 mb-5', reached && 'border-emerald-400/40')}>
+              <div className="flex items-center gap-3 flex-wrap">
+                <span className={cn(
+                  'w-9 h-9 rounded-xl flex items-center justify-center border shrink-0',
+                  reached ? 'text-emerald-300 border-emerald-400/30 bg-emerald-400/10' : 'text-primary border-primary/30 bg-primary/10',
+                )}>
+                  {reached ? <Trophy className="w-4 h-4" /> : <Flag className="w-4 h-4" />}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11px] uppercase tracking-wider text-muted-foreground">Ближайшая финансовая цель</div>
+                  <div className="font-semibold truncate">{finGoal.title}</div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className={cn('font-display font-bold text-xl tabular-nums', reached ? 'text-emerald-300' : 'text-primary')}>{pct}%</div>
+                  <div className="text-[11px] text-muted-foreground tabular-nums">
+                    {savedAll.toLocaleString('ru-RU')} ₽ из {finGoal.target.toLocaleString('ru-RU')} ₽
+                  </div>
+                </div>
+                {reached && (
+                  <Button variant="outline" size="sm" onClick={() => setFinGoal(null)}>
+                    <Plus className="w-3.5 h-3.5" /> Новая цель
+                  </Button>
+                )}
               </div>
-              <Button onClick={enableSync} disabled={connecting}>
-                <Cloud className="w-4 h-4" /> {connecting ? 'Подключение…' : 'Включить синхронизацию'}
-              </Button>
+              <div className="mt-3 h-2.5 rounded-full bg-white/5 overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-700"
+                  style={{
+                    width: `${pct}%`,
+                    background: reached
+                      ? 'linear-gradient(90deg, #34d399, #22d3ee)'
+                      : 'linear-gradient(90deg, #a78bfa, #f472b6)',
+                    boxShadow: reached ? '0 0 12px #34d39988' : '0 0 12px #a78bfa66',
+                  }}
+                />
+              </div>
+              <p className="text-[10px] text-muted-foreground mt-2">
+                {reached
+                  ? 'Цель достигнута! Можно поставить новую.'
+                  : 'Прогресс считается от общего накопления (все доходы минус все расходы). Цель нельзя убрать, пока она не достигнута.'}
+              </p>
             </div>
-          </div>
-        </div>
+          )
+        })()
       ) : (
-        <div className="bf-card p-4 mb-5 flex items-center gap-3">
-          <CloudOff className="w-5 h-5 text-muted-foreground shrink-0" />
-          <div className="text-xs text-muted-foreground">
-            Войдите в кабинет через Telegram, чтобы включить синхронизацию финансов с ботом.
+        <div className="bf-card p-4 mb-5">
+          <div className="flex items-center gap-2 mb-3">
+            <Flag className="w-4 h-4 text-primary" />
+            <div className="text-sm font-medium">Задайте ближайшую финансовую цель</div>
           </div>
+          <div className="flex gap-2 flex-wrap">
+            <Input
+              value={fgTitle}
+              onChange={(e) => setFgTitle(e.target.value)}
+              placeholder="Например: подушка безопасности, MacBook, отпуск"
+              className="flex-1 min-w-[200px]"
+              aria-label="Название финансовой цели"
+            />
+            <Input
+              type="number"
+              min={1}
+              value={fgTarget}
+              onChange={(e) => setFgTarget(e.target.value)}
+              placeholder="Сумма, ₽"
+              className="w-40 tabular-nums"
+              aria-label="Сумма финансовой цели"
+            />
+            <Button
+              disabled={!fgTitle.trim() || !Number(fgTarget) || Number(fgTarget) <= 0}
+              onClick={() => { setFinGoal({ title: fgTitle.trim(), target: Math.round(Number(fgTarget)) }); setFgTitle(''); setFgTarget('') }}
+            >
+              <Plus className="w-4 h-4" /> Поставить цель
+            </Button>
+          </div>
+          <p className="text-[10px] text-muted-foreground mt-2">
+            Цель задаётся один раз и остаётся на виду, пока не будет достигнута.
+          </p>
         </div>
       )}
 
@@ -656,7 +643,6 @@ export default function FinancePage() {
         </div>
       </div>
 
-      {guideOpen && syncKey && <SyncGuide syncKey={syncKey} onClose={() => setGuideOpen(false)} />}
     </CabinetLayout>
   )
 }

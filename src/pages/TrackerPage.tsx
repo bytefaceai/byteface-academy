@@ -29,6 +29,16 @@ interface Habit {
   createdAt: string
 }
 
+/** Готовые шаблоны — помогают начать без придумывания названий. */
+const HABIT_TEMPLATES: Array<{ name: string; color: string; goalDays: number; hint: string }> = [
+  { name: 'Год без алкоголя', color: '#22d3ee', goalDays: 7, hint: 'Отмечайте каждый чистый день' },
+  { name: 'Бросаю никотин', color: '#f87171', goalDays: 7, hint: 'День без никотина — отметка' },
+  { name: 'Спорт', color: '#a78bfa', goalDays: 3, hint: 'Тренировка любой интенсивности' },
+  { name: '2 литра воды', color: '#60a5fa', goalDays: 7, hint: 'Норма воды за день' },
+  { name: 'Приём БАДов', color: '#34d399', goalDays: 7, hint: 'Не пропустить витамины' },
+  { name: 'Чтение 20 минут', color: '#fbbf24', goalDays: 5, hint: 'Книга вместо ленты' },
+]
+
 type HabitLog = Record<string, boolean> // ключ: `${habitId}|${yyyy-mm-dd}`
 
 function logKey(habitId: string, iso: string) {
@@ -297,6 +307,11 @@ export default function TrackerPage() {
     })
   }
 
+  const addFromTemplate = (t: (typeof HABIT_TEMPLATES)[number]) => {
+    if (habits.some((h) => h.name.toLowerCase() === t.name.toLowerCase())) return
+    setHabits((prev) => [...prev, { id: genId('habit'), name: t.name, color: t.color, goalDays: t.goalDays, createdAt: new Date().toISOString() }])
+  }
+
   const todayDone = habits.filter((h) => log[logKey(h.id, todayIso)]).length
   const dateLabel = `${today.getDate()} ${['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'][today.getMonth()]}`
 
@@ -311,6 +326,37 @@ export default function TrackerPage() {
           </Button>
         }
       />
+
+      {/* Шаблоны привычек */}
+      <div className="bf-card p-4 mb-5">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-3">
+          С чего начать — готовые шаблоны
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          {HABIT_TEMPLATES.map((t) => {
+            const added = habits.some((h) => h.name.toLowerCase() === t.name.toLowerCase())
+            return (
+              <button
+                key={t.name}
+                type="button"
+                onClick={() => addFromTemplate(t)}
+                disabled={added}
+                title={t.hint}
+                className={cn(
+                  'rounded-xl border px-3.5 py-2 text-sm font-medium transition-all cursor-pointer inline-flex items-center gap-2',
+                  added
+                    ? 'border-emerald-400/30 bg-emerald-400/[0.07] text-emerald-300 opacity-70 cursor-default'
+                    : 'border-border bg-background/40 hover:border-primary/50 hover:text-primary hover:shadow-[0_0_16px_-6px_hsl(272,90%,60%/0.6)]',
+                )}
+              >
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ background: t.color, boxShadow: `0 0 8px ${t.color}66` }} />
+                {t.name}
+                {added && <Check className="w-3.5 h-3.5" />}
+              </button>
+            )
+          })}
+        </div>
+      </div>
 
       {habits.length === 0 ? (
         <div className="bf-card p-12 text-center">

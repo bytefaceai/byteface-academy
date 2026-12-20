@@ -84,7 +84,7 @@ export default function DirectionsPage() {
   return (
     <CabinetLayout>
       <PageHeader
-        title="Направления"
+        title="Академия"
         description={
           active
             ? `Подписка Lite активна до ${formatDate(sub?.endsAt ?? '')}. Все 10 направлений доступны.`

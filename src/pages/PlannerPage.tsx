@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { AlarmClock, CalendarDays, ChevronLeft, ChevronRight, Clock, Plus, Trash2 } from 'lucide-react'
+import { AlarmClock, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Plus, Trash2, Wand2 } from 'lucide-react'
 import { CabinetLayout, PageHeader } from '@/components/CabinetLayout'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useLocalState } from '@/hooks/use-local-state'
@@ -59,6 +60,30 @@ interface DragPreview {
   start: number
   end: number
 }
+
+/** Шаблоны недельного плана: генерируют события для предстоящей недели. */
+const WEEK_TEMPLATES: Array<{ id: string; title: string; desc: string; color: string; gen: (d: (i: number) => string) => Array<Omit<PlannedEvent, 'id'>> }> = [
+  {
+    id: 'work', title: 'Рабочий график', desc: 'Пн–Пт · 09:00–18:00', color: '#a78bfa',
+    gen: (d) => [0, 1, 2, 3, 4].map((i) => ({ title: 'Работа', date: d(i), start: '09:00', end: '18:00', color: '#a78bfa' })),
+  },
+  {
+    id: 'gym', title: 'Спортзал', desc: 'Пн, Ср, Пт · 19:00–20:30', color: '#22d3ee',
+    gen: (d) => [1, 3, 5].map((i) => ({ title: 'Спортзал', date: d(i), start: '19:00', end: '20:30', color: '#22d3ee' })),
+  },
+  {
+    id: 'shop', title: 'Поход в магазин', desc: 'Сб · 11:00–12:30', color: '#fbbf24',
+    gen: (d) => [{ title: 'Магазин', date: d(6), start: '11:00', end: '12:30', color: '#fbbf24' }],
+  },
+  {
+    id: 'english', title: 'Английский', desc: 'Вт, Чт · 20:00–21:00', color: '#f472b6',
+    gen: (d) => [2, 4].map((i) => ({ title: 'Английский', date: d(i), start: '20:00', end: '21:00', color: '#f472b6' })),
+  },
+  {
+    id: 'rest', title: 'Выходные', desc: 'Сб, Вс · весь день', color: '#34d399',
+    gen: (d) => [5, 6].map((i) => ({ title: 'Выходной', date: d(i), start: null, end: null, color: '#34d399' })),
+  },
+]
 
 /** Линейка одного дня с событиями-блоками (стиль Apple Calendar). */
 function DayTimeline({
@@ -263,6 +288,8 @@ export default function PlannerPage() {
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
   const [color, setColor] = useState(EVENT_COLORS[0].value)
+  const [planOpen, setPlanOpen] = useState(false)
+  const [picked, setPicked] = useState<string[]>([])
 
   const today = new Date()
   const grid = useMemo(() => monthGrid(anchor), [anchor])
@@ -297,6 +324,24 @@ export default function PlannerPage() {
   const removeEvent = (id: string) => setEvents((prev) => prev.filter((e) => e.id !== id))
   const updateEvent = (id: string, patch: Partial<PlannedEvent>) =>
     setEvents((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)))
+
+  // «План на неделю»: собирает шаблоны на предстоящую неделю
+  const nextWeekStart = addDays(startOfWeek(today), 7)
+  const applyWeekPlan = () => {
+    const d = (i: number) => dayISO(addDays(nextWeekStart, i))
+    const fresh: PlannedEvent[] = []
+    for (const t of WEEK_TEMPLATES.filter((x) => picked.includes(x.id))) {
+      for (const e of t.gen(d)) {
+        if (!events.some((x) => x.title === e.title && x.date === e.date && x.start === e.start)) fresh.push({ ...e, id: genId('evt') })
+      }
+    }
+    if (fresh.length) setEvents((prev) => [...prev, ...fresh])
+    setPlanOpen(false)
+    setPicked([])
+    setAnchor(nextWeekStart)
+    setSelected(nextWeekStart)
+    setView('week')
+  }
 
   const selEvents = eventsOfDay(selectedISO)
   const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
@@ -369,6 +414,9 @@ export default function PlannerPage() {
         </Button>
         <div className="font-display font-bold text-lg ml-1 capitalize">{periodLabel}</div>
         <Button variant="outline" size="sm" className="ml-1" onClick={goToday}>Сегодня</Button>
+        <Button variant="outline" size="sm" className="ml-1" onClick={() => { setPicked([]); setPlanOpen(true) }}>
+          <Wand2 className="w-3.5 h-3.5" /> План на неделю
+        </Button>
 
         <div className="ml-auto flex rounded-lg border border-border overflow-hidden">
           {([['month', 'Месяц'], ['week', 'Неделя']] as Array<[View, string]>).map(([v, label]) => (
@@ -565,6 +613,52 @@ export default function PlannerPage() {
           </div>
         </div>
       )}
+
+      {/* Диалог «План на неделю» */}
+      <Dialog open={planOpen} onOpenChange={(o) => !o && setPlanOpen(false)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Составить план на предстоящую неделю</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <div className="text-xs text-muted-foreground">
+              {weekdayShort(nextWeekStart)}, {nextWeekStart.getDate()} {
+                ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][nextWeekStart.getMonth()]
+              } — {(() => {
+                const end = addDays(nextWeekStart, 6)
+                return `${end.getDate()} ${['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][end.getMonth()]}`
+              })()} · выберите, что добавить
+            </div>
+            {WEEK_TEMPLATES.map((t) => {
+              const on = picked.includes(t.id)
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setPicked((prev) => (on ? prev.filter((x) => x !== t.id) : [...prev, t.id]))}
+                  className={cn(
+                    'w-full flex items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all cursor-pointer',
+                    on ? 'border-primary/50 bg-primary/10 shadow-[0_0_16px_-6px_hsl(272,90%,60%/0.6)]' : 'border-border bg-background/40 hover:border-muted-foreground/40',
+                  )}
+                >
+                  <span className="w-3 h-3 rounded-full shrink-0" style={{ background: t.color, boxShadow: `0 0 8px ${t.color}66` }} />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold">{t.title}</div>
+                    <div className="text-[11px] text-muted-foreground">{t.desc}</div>
+                  </div>
+                  {on && <Check className="w-4 h-4 text-primary shrink-0" />}
+                </button>
+              )
+            })}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPlanOpen(false)}>Отмена</Button>
+            <Button onClick={applyWeekPlan} disabled={picked.length === 0}>
+              <Wand2 className="w-4 h-4" /> Добавить в планер
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </CabinetLayout>
   )
 }
