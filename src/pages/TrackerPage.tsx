@@ -65,7 +65,7 @@ export default function TrackerPage() {
 
   const addTemplate = (template: Partial<Habit> & { name: string }) => {
     if (habits.some((habit) => habit.name === template.name)) return toast.info('Такая привычка уже есть')
-    setHabits((items) => [...items, { ...template, id: genId('habit'), name: template.name, color: template.color ?? '#a78bfa', goalDays: template.goalDays ?? 7, createdAt: template.createdAt ?? new Date().toISOString(), dayPart: template.dayPart ?? 'morning' }])
+    setHabits((items) => [...items, { ...template, id: genId('habit'), name: template.name, color: template.color ?? '#a78bfa', goalDays: template.goalDays ?? 7, durationDays: template.durationDays ?? 7, createdAt: template.createdAt ?? new Date().toISOString(), dayPart: template.dayPart ?? 'morning' }])
   }
 
   const importHealth = async (file: File) => {
@@ -145,8 +145,14 @@ export default function TrackerPage() {
           const progress = habitProgress(habit, entries, habitLog, today)
           const streak = habitStreak(habit, entries, habitLog)
           const value = dailyValue(entries, habit.id, today)
+          const durationDays = habit.durationDays ?? 7
+          const createdAt = new Date(`${habit.createdAt.slice(0, 10)}T00:00:00`).getTime()
+          const todayAt = new Date(`${today}T00:00:00`).getTime()
+          const elapsedDays = Number.isFinite(createdAt) ? Math.min(durationDays, Math.max(0, Math.floor((todayAt - createdAt) / 86400000))) : 0
+          const durationPercent = Math.round(elapsedDays / durationDays * 100)
           return <article key={habit.id} className="bf-card p-5">
             <div className="flex items-start gap-4"><button type="button" aria-label={`Быстро отметить ${habit.name}`} onClick={() => quickAdd(habit)} className="rounded-full transition-transform hover:scale-105 active:scale-95 focus-visible:ring-2 focus-visible:ring-ring"><ProgressRing value={progress} color={habit.color} label={statusDone ? '✓' : `${Math.round(value * 10) / 10}`} sublabel={`из ${habit.target ?? 1} ${habit.unit ?? 'раз'}`} /></button><div className="min-w-0 flex-1"><div className="flex items-center gap-2 flex-wrap"><h2 className="font-semibold truncate">{habit.name}</h2>{habit.paused && <span className="text-[10px] rounded-full border border-border px-2 py-0.5">На паузе</span>}</div><div className="text-xs text-muted-foreground mt-1">{AREA_LABELS[habit.area ?? 'personal']} · {DAY_PART_LABELS[habit.dayPart ?? 'morning']} · {habit.goalDays} дн./нед.</div><div className="flex items-center gap-3 mt-2 text-xs"><span className="inline-flex items-center gap-1 text-amber-300"><Flame className="w-3.5 h-3.5" />{streak} дн.</span><span className="inline-flex items-center gap-1 text-muted-foreground"><Trophy className="w-3.5 h-3.5" />рекорд {bestHabitStreak(habit, entries, habitLog)}</span></div></div></div>
+            <div className="mt-4"><div className="flex items-center justify-between gap-3 text-xs text-muted-foreground"><span>Срок: {elapsedDays}/{durationDays} дн.</span><span>{durationPercent}%</span></div><div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${durationPercent}%` }} /></div></div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-4"><Button variant="outline" size="sm" onClick={() => setDetails(habit)}>Дневник<ChevronRight className="w-4 h-4" /></Button><Button variant="outline" size="sm" aria-label={`Редактировать ${habit.name}`} onClick={() => setDialog(habit)}><Pencil className="w-4 h-4" />Настройки</Button><Button variant="outline" size="sm" onClick={() => setHabits((items) => items.map((item) => item.id === habit.id ? { ...item, paused: !item.paused } : item))}>{habit.paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}{habit.paused ? 'Возобновить' : 'Пауза'}</Button><Button variant="ghost" size="sm" aria-label={`Удалить ${habit.name}`} onClick={() => removeHabit(habit)}><Trash2 className="w-4 h-4" /></Button></div>
           </article>
         })}</div>}

@@ -24,6 +24,7 @@ export interface Habit {
   name: string
   color: string
   goalDays: number
+  durationDays?: number
   createdAt: string
   kind?: 'build' | 'quit'
   target?: number

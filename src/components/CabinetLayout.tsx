@@ -1,9 +1,10 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router'
 import {
   BookOpen, CalendarDays, ChartNoAxesColumnIncreasing, ChevronLeft, CreditCard, Flag, Home, LayoutGrid, LogOut, Menu, PiggyBank, Settings2, ShieldCheck, Target, Users, Wallet, LayoutDashboard, Tag, ListTodo, SunMedium,
 } from 'lucide-react'
 import { Logo } from '@/components/Logo'
+import { hasCompletedOnboarding, Onboarding } from '@/components/Onboarding'
 import { VoiceAgent } from '@/components/VoiceAgent'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
@@ -137,6 +138,7 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
 /** Каркас кабинета: боковая панель на десктопе, компактное меню на мобильных. */
 export function CabinetLayout({ children }: { children: ReactNode }) {
   const { currentUser, applyEntitlement } = useStore()
+  const [onboardingDone] = useState(hasCompletedOnboarding)
 
   // Фоновая проверка оплат Tribute: доступ активируется на любой странице кабинета
   useEffect(() => {
@@ -161,6 +163,9 @@ export function CabinetLayout({ children }: { children: ReactNode }) {
     const t = setInterval(() => void tick(), 60000)
     return () => { stopped = true; clearInterval(t) }
   }, [currentUser, applyEntitlement])
+
+  // После записи в localStorage перезагружаем страницу: её хуки должны прочитать созданные записи.
+  if (!onboardingDone) return <Onboarding onComplete={() => window.location.reload()} />
 
   return (
     <div className="min-h-dvh flex">
