@@ -12,6 +12,40 @@
 - **Репозиторий:** https://github.com/bytefaceai/byteface-academy (публичный! Секретов в коде НЕТ)
 - **Локальный превью:** `npm run dev` → http://localhost:5173
 
+## Первый запуск на новом устройстве
+
+Если ты агент на новом устройстве / новой учётной записи Kimi — пройди эти шаги:
+
+1. **Склонируй проект:**
+   ```bash
+   git clone https://github.com/bytefaceai/byteface-academy.git
+   cd byteface-academy
+   npm install
+   ```
+2. **Заполни секреты воркера:** скопируй `api/config.example.mjs` → `api/config.local.mjs`
+   и впиши значения (что и где взять — README §4). Без этого деплой воркера не работает,
+   но правки фронтенда и локальный превью (`npm run dev`) работают и без него.
+3. **Получи доступ на push.** Токен из другого устройства здесь НЕ действует — выбери один путь:
+   - **Через браузер:** владелец заходит в GitHub под bytefaceai → агент пушит через
+     веб-интерфейс (как описано в разделе «Порядок работы») или создаёт новый токен
+     (Settings → Developer Settings → Personal access tokens → classic, scope `public_repo`, бессрочный).
+   - **С токеном:** если владелец дал токен — сохрани его только в эту папку:
+     ```bash
+     git config credential.useHttpPath true
+     git config credential.helper store
+     printf "protocol=https\nhost=github.com\npath=bytefaceai/byteface-academy.git\nusername=bytefaceai\npassword=<ТОКЕН>\n\n" | git credential approve
+     ```
+4. **Проверь доступ:** `git push origin main` на пустом коммите или через `git fetch`
+   с вводом токена. Если 403 — возвращайся к шагу 3.
+5. **Автор коммитов на этом устройстве:**
+   ```bash
+   git config user.name "ByteFace Academy"
+   git config user.email "dev@byteface.academy"
+   ```
+
+> ⚠️ `api/config.local.mjs` — НЕ в git. При переезде переносится вручную (парольный
+> менеджер/флешка), см. README §3.
+
 ## Железные правила
 
 0. **Аккаунт sorokin1969s к этому проекту НЕ ПРИМЕНЯТЬ.** Никаких коммитов, пушей и
