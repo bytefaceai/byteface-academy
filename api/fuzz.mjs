@@ -13,9 +13,10 @@ function mulberry32(seed) {
 }
 
 const TODAY = new Date()
-const baseISO = TODAY.toISOString().slice(0, 10)
+const localISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const baseISO = localISO(TODAY)
 const DOW = TODAY.getDay()
-const isoAdd = (d) => { const x = new Date(TODAY); x.setDate(x.getDate() + d); return x.toISOString().slice(0, 10) }
+const isoAdd = (d) => { const x = new Date(TODAY); x.setDate(x.getDate() + d); return localISO(x) }
 const DOW_OFFS = { воскресенье: (0 - DOW + 7) % 7 || 7, понедельник: (1 - DOW + 7) % 7 || 7, вторник: (2 - DOW + 7) % 7 || 7, среда: (3 - DOW + 7) % 7 || 7, четверг: (4 - DOW + 7) % 7 || 7, пятница: (5 - DOW + 7) % 7 || 7, суббота: (6 - DOW + 7) % 7 || 7 }
 const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря']
 const concreteDate = (off) => {
@@ -231,3 +232,4 @@ for (let round = 1; round <= 3; round++) {
   totalFail += fails
 }
 console.log(`\n>>> ИТОГО провалов: ${totalFail}`)
+if (totalFail) process.exitCode = 1
