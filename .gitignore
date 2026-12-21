@@ -40,3 +40,6 @@ api/config.local.mjs
 api/voice-test.mjs
 api/tg-menu.json
 api/dist/
+
+# CI-воркфлоу: токену нужен scope workflow — закоммичу позже
+.github/workflows/
