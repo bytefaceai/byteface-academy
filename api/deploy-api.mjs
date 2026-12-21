@@ -11,6 +11,15 @@ const api = (path, init) =>
     headers: { Authorization: `Bearer ${TOKEN}`, ...(init?.headers || {}) },
   }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }))
 
+// Сохраняем имена действующих серверных секретов: локальный конфиг может содержать только TOKEN.
+const currentSettings = await api('/workers/scripts/bfa-api/settings')
+if (currentSettings.status !== 200 || !currentSettings.body?.success) {
+  throw new Error(`Cannot read current Worker settings: ${currentSettings.status}`)
+}
+const existingSecretNames = (currentSettings.body.result?.bindings || [])
+  .filter((binding) => binding.type === 'secret_text' || binding.type === 'inherit')
+  .map((binding) => binding.name)
+
 // 1. Деплой скрипта (multipart: metadata + модуль)
 const script = await readFile('worker.js', 'utf8')
 const metadata = {
@@ -24,6 +33,7 @@ fd.append('metadata', JSON.stringify(metadata))
 fd.append('worker.js', new Blob([script], { type: 'application/javascript+module' }), 'worker.js')
 const dep = await api('/workers/scripts/bfa-api', { method: 'PUT', body: fd })
 console.log('deploy:', dep.status, dep.body?.success ? 'OK' : JSON.stringify(dep.body?.errors))
+if (dep.status !== 200 || !dep.body?.success) throw new Error('Worker deployment failed')
 
 // 2. Секреты
 const secrets = [['BOT_TOKEN', BOT_TOKEN], ['WEBHOOK_SECRET', WEBHOOK_SECRET], ['ADMIN_TOKEN', ADMIN_TOKEN], ['TRB_SECRET', TRB_SECRET]]
@@ -32,30 +42,33 @@ if (AI_API_KEY) secrets.push(['AI_API_KEY', AI_API_KEY])
 if (AI_API_BASE) secrets.push(['AI_API_BASE', AI_API_BASE])
 if (AI_MODEL) secrets.push(['AI_MODEL', AI_MODEL])
 for (const [name, text] of secrets) {
+  if (!text) {
+    console.log(`secret ${name}: unchanged`)
+    continue
+  }
   const s = await api('/workers/scripts/bfa-api/secrets', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, text, type: 'secret_text' }),
   })
   console.log(`secret ${name}:`, s.status, s.body?.success ? 'OK' : JSON.stringify(s.body?.errors))
+  if (s.status !== 200 || !s.body?.success) throw new Error(`Secret update failed: ${name}`)
 }
 console.log('Telegram webhook path: /webhook/<WEBHOOK_SECRET>')
 console.log('Tribute webhook path: /webhook/tribute/<TRB_SECRET>')
 
 // 3. Гарантированно восстанавливаем привязки (загрузка кода сбрасывает KV)
+const secretNames = new Set([
+  ...existingSecretNames,
+  ...secrets.filter(([, text]) => Boolean(text)).map(([name]) => name),
+])
 const settingsFd = new FormData()
 settingsFd.append('settings', JSON.stringify({
   bindings: [
     { name: 'BFA', type: 'kv_namespace', namespace_id: KV_ID },
-    { name: 'BOT_TOKEN', type: 'inherit' },
-    { name: 'WEBHOOK_SECRET', type: 'inherit' },
-    { name: 'ADMIN_TOKEN', type: 'inherit' },
-    { name: 'TRB_SECRET', type: 'inherit' },
-    ...(TRB_API_KEY ? [{ name: 'TRB_API_KEY', type: 'inherit' }] : []),
-    ...(AI_API_KEY ? [{ name: 'AI_API_KEY', type: 'inherit' }] : []),
-    ...(AI_API_BASE ? [{ name: 'AI_API_BASE', type: 'inherit' }] : []),
-    ...(AI_MODEL ? [{ name: 'AI_MODEL', type: 'inherit' }] : []),
+    ...[...secretNames].map((name) => ({ name, type: 'inherit' })),
   ],
 }))
 const st = await api('/workers/scripts/bfa-api/settings', { method: 'PATCH', body: settingsFd })
 console.log('settings (kv binding):', st.status, st.body?.success ? 'OK' : JSON.stringify(st.body?.errors))
+if (st.status !== 200 || !st.body?.success) throw new Error('Worker settings restore failed')
