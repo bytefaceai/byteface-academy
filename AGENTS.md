@@ -16,7 +16,8 @@
 
 0. **Аккаунт sorokin1969s к этому проекту НЕ ПРИМЕНЯТЬ.** Никаких коммитов, пушей и
    следов этого аккаунта: автор коммитов — `ByteFace Academy <dev@byteface.academy>`,
-   push — через веб-интерфейс GitHub (сессия bytefaceai) или отдельные доступы byteface.
+   push — из консоли по токену bytefaceai (сохранён в git credential этой папки,
+   scope `public_repo`, бессрочный) или через веб-интерфейс GitHub (сессия bytefaceai).
 1. **Сначала `git pull`** — перед любыми правками. После правок: коммит + push в `main`.
 2. **Секреты** живут только в `api/config.local.mjs` (в `.gitignore`). Никогда не коммить их,
    не копировать в чаты/логи, не пушить. Шаблон — `api/config.example.mjs`.
