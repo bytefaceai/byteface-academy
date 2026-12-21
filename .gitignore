@@ -1,0 +1,42 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Local env files
+.env
+.env.*
+!.env.example
+cardlink-v2.txt
+check*.mjs
+
+# скриншоты для дизайн-аудита
+shots/
+shots.mjs
+
+# api: секреты и генерируемые файлы
+api/node_modules/
+api/config.local.mjs
+api/voice-test.mjs
+api/tg-menu.json
+api/dist/

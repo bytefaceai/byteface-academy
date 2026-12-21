@@ -1,0 +1,45 @@
+name: Voice assistant tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - api/worker.js
+      - api/fuzz.mjs
+      - api/voice-regression.mjs
+      - package.json
+      - package-lock.json
+      - .github/workflows/voice-tests.yml
+  pull_request:
+    paths:
+      - api/worker.js
+      - api/fuzz.mjs
+      - api/voice-regression.mjs
+      - package.json
+      - package-lock.json
+      - .github/workflows/voice-tests.yml
+  workflow_dispatch:
+
+jobs:
+  voice-tests:
+    name: Regression and 3 x 500 fuzz
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run deterministic voice regression
+        run: npm run test:voice
+
+      - name: Run 3 rounds of 500 voice phrases
+        working-directory: api
+        run: node fuzz.mjs 500

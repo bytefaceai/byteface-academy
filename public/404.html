@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>ByteFace Academy</title>
+    <script type="text/javascript">
+      // SPA fallback for GitHub Pages project sites:
+      // rewrite /<repo>/<route> to /<repo>/?/<route> so BrowserRouter can
+      // restore the real route after index.html loads.
+      (function () {
+        var segmentsToKeep = 1; // /<user>.github.io/<repo>/
+        var loc = window.location;
+        var route = loc.pathname
+          .split('/')
+          .slice(segmentsToKeep + 1)
+          .join('/');
+        var target =
+          loc.pathname.split('/').slice(0, segmentsToKeep + 1).join('/') +
+          '/?/' +
+          route +
+          (loc.search || '') +
+          (loc.hash || '');
+        window.location.replace(target);
+      })();
+    </script>
+  </head>
+  <body></body>
+</html>
