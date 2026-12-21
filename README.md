@@ -15,11 +15,12 @@
 |---|---|
 | Академия | Направления обучения, модули, уроки с видео. Редактируется из админки. |
 | Личный кабинет (главная) | Приветствие, синхронизация, быстрые задачи. |
-| Трекер привычек | Гибкие привычки + шаблоны (год без алкоголя/никотина, спорт, вода, БАДы). |
+| Первичная настройка | Пятиступенчатый онбординг: средний доход, спорт, лекарства, изучение языка; создаёт привычки и события на четыре недели. |
+| Трекер привычек | Шаблоны, срок и недельная цель, количественный прогресс, дневник, серии, челленджи, награды и Health/CSV-импорт. |
 | Планер | Календарь по типу Apple Calendar: события, перетаскивание мышью, шаблоны (рабочий график с дневными/ночными сменами, покупки и т.д.), планирование недели/месяца. |
-| Финансы | Доходы/расходы, бюджеты, ближайшая финансовая цель (не удаляется до достижения). |
+| Финансы | Доходы/расходы, счета и капитал, операции, объединённые категории и лимиты, цветная диаграмма расходов, подписки, цели, долги, импорт и отчёты. |
 | Цели на год | Годовые цели с шаблонами. |
-| Голосовой агент | Диктуешь голосом — он ставит траты, доходы, события, привычки, цели (до 7 задач за раз). Офлайн-распознавание Vosk + движок правил на воркере. |
+| Голосовой агент | До 7 задач за диктовку: траты, доходы, события, привычки и цели. Понимает суммы вроде «73 с половиной тысячи», склеенные фразы и нормализует названия событий. Офлайн Vosk + движок правил на Worker. |
 | Админка | Пользователи (сортировки, подписки), направления, уроки, тарифы, платежи, выручка. Доступ по `ADMIN_TOKEN`. |
 
 ## 2. Структура репозитория
@@ -29,53 +30,88 @@ app/                    ← корень репозитория
 ├── src/                ← React + TypeScript + Vite + Tailwind
 │   ├── pages/          ← страницы (Home, Tracker, Planner, Finance, Goals,
 │   │                     Admin*, Lesson, Direction, Login, Subscription…)
-│   ├── components/     ← VoiceAgent, SyncPanel, Snowfall, PayDialog…
-│   └── lib/            ← api.ts (типы, вызовы воркера), хранилище
-├── public/models/      ← Vosk-модель офлайн-распознавания (vosk-model-small-ru, ~46 МБ)
+│   ├── components/     ← VoiceAgent, Onboarding, SyncPanel, PayDialog…
+│   ├── store/          ← AppStore и PersonalStore: состояние, локальные данные, синхронизация
+│   └── lib/            ← api.ts, categories.ts, dates.ts, personal.ts и другие helpers
+├── public/models/      ← Vosk-модель офлайн-распознавания (vosk-model-small-ru.tar.gz, ~46 МБ)
 ├── api/                ← Cloudflare Worker (backend, чистый JS без сборки)
-│   ├── worker.js       ← весь бэкенд: авторизация, синхронизация, голосовой движок, Tribute, бот
-│   ├── deploy-api.mjs  ← деплой воркера + секреты + привязки KV
-│   ├── check-api.mjs   ← сквозной тест воркера на проде
+│   ├── worker.js       ← авторизация, синхронизация, голосовой движок, Tribute, бот
+│   ├── deploy-api.mjs  ← деплой Worker, сохранение серверных секретов и привязки KV
+│   ├── check-api.mjs   ← production smoke + подписанные CRUD/webhook-проверки
+│   ├── voice-regression.mjs ← детерминированные примеры + генерация voice-test.mjs
+│   ├── security-test.mjs ← локальные регрессионные проверки безопасности
 │   ├── fuzz.mjs        ← фуззинг голосового движка (3 круга по N фраз)
-│   ├── config.example.mjs ← шаблон секретов (заполнить и переименовать в config.local.mjs)
-│   └── wrangler.toml   ← метаданные воркера (для wrangler CLI, деплой идёт через API)
+│   ├── config.example.mjs ← шаблон необязательных локальных секретов
+│   └── wrangler.toml   ← метаданные Worker (стандартный деплой идёт через Cloudflare API)
 └── README.md           ← эта инструкция
 ```
 
 ## 3. Перенос на новый компьютер
 
+### Требования
+
+- Git и Node.js 22+ с npm (нужны встроенные `fetch`, `FormData`, `Blob`).
+- На Windows команды ниже удобно выполнять в Git Bash.
+- Для сайта и локальных тестов секреты не нужны. Для push нужен GitHub-аккаунт `bytefaceai` с правом записи.
+
+### Установка и запуск
+
 ```bash
 git clone https://github.com/bytefaceai/byteface-academy.git
 cd byteface-academy
-npm install
-```
-
-Создай секреты воркера:
-
-```bash
-cp api/config.example.mjs api/config.local.mjs
-# открой api/config.local.mjs и впиши значения (раздел 4)
-```
-
-Запуск локально:
-
-```bash
+npm ci
 npm run dev        # http://localhost:5173
 ```
 
-> Репозиторий публичный, поэтому `api/config.local.mjs` в `.gitignore` — свои токены вручную перенеси (через парольный менеджер/флешку, не через git).
+Проверка свежей копии:
+
+```bash
+npm run build:pages
+npm run test:voice
+cd api
+node security-test.mjs
+node fuzz.mjs 150
+node check-api.mjs  # без секретов выполнит публичные smoke-проверки
+```
+
+`voice-regression.mjs` сам создаёт игнорируемый `api/voice-test.mjs`; вручную собирать его через `awk` больше не нужно.
+
+### Локальные секреты — только при необходимости
+
+Для обновления кода Worker достаточно одноразового `CF_API_TOKEN` (см. §7), файл создавать не обязательно. Если нужны полные подписанные тесты или обновление серверных секретов:
+
+```bash
+cp api/config.example.mjs api/config.local.mjs
+# Windows CMD: copy api\config.example.mjs api\config.local.mjs
+# Заполнить значения из раздела 4 локально.
+```
+
+`api/config.local.mjs`, `.env`, `node_modules`, `dist`, `api/voice-test.mjs` и личные данные браузера в Git не попадают. Переносить секреты следует через менеджер паролей, а не через репозиторий, чат или скриншоты.
+
+### Доступ к GitHub
+
+Не сохраняй токен в URL репозитория и не используй `credential.helper store`. Рекомендуется Git Credential Manager (`git config credential.helper manager`) или `gh auth login`. Автор коммитов на новом устройстве:
+
+```bash
+git config user.name "ByteFace Academy"
+git config user.email "dev@byteface.academy"
+```
+
+Подробные правила для агента — в `AGENTS.md`.
 
 ## 4. Секреты (api/config.local.mjs)
 
 | Поле | Что это | Где взять |
 |---|---|---|
-| `TOKEN` | Cloudflare API token с правом Workers:Edit | dash.cloudflare.com → My Profile → API Tokens |
+| `TOKEN` | Cloudflare API token с правом Workers:Edit; вместо файла можно использовать временный `CF_API_TOKEN` | dash.cloudflare.com → My Profile → API Tokens |
 | `BOT_TOKEN` | Токен Telegram-бота | @BotFather → /token |
 | `WEBHOOK_SECRET` | Случайная строка для URL вебхука бота | любая, например `openssl rand -hex 12` |
 | `ADMIN_TOKEN` | Токен админки | придумай сам |
 | `TRB_SECRET` | Секретный путь вебхука Tribute | задаётся при подключении Tribute (вида `trbwh_...`) |
 | `TRB_API_KEY` | API-ключ Tribute | bot.tribute.app — нужен для проверки платежей по API |
 | `AI_API_KEY` / `AI_API_BASE` / `AI_MODEL` | OpenAI-совместимый ИИ (необязательно) | Groq/Mistral и т.п. Без него агент работает на встроенном движке правил |
+
+Пустые локальные поля при деплое означают «оставить серверное значение без изменений», а не «очистить секрет». `deploy-api.mjs` сначала читает имена действующих серверных секретов и восстанавливает их привязки после загрузки кода. Сами значения серверных секретов обратно не скачиваются.
 
 ## 5. Архитектура
 
@@ -119,15 +155,21 @@ npx tsc --noEmit
 MSYS_NO_PATHCONV=1 GH_PAGES_BASE=/byteface-academy/ VITE_TELEGRAM_BOT_NAME=Bytefacegg_bot npx vite build
 ```
 
-Публикация через отдельный worktree на ветке `gh-pages`:
+Публикация через отдельный worktree на ветке `gh-pages` (Git Bash, из корня проекта):
 
 ```bash
+git pull --ff-only origin main
 git add -A && git commit -m "..." && git push origin main
-git worktree add ../ghp-tmp gh-pages
-rm -rf ../ghp-tmp/* && cp -r dist/* ../ghp-tmp/
-cd ../ghp-tmp && git add -A && git commit -m "deploy" && git push origin gh-pages
-cd - && git worktree remove ../ghp-tmp --force
+git fetch origin gh-pages
+git worktree add --detach ../ghp-tmp origin/gh-pages
+rm -rf ../ghp-tmp/* && cp -r dist/. ../ghp-tmp/
+git -C ../ghp-tmp add -A
+git -C ../ghp-tmp commit -m "Deploy site $(git rev-parse --short HEAD)"
+git -C ../ghp-tmp push origin HEAD:gh-pages
+git worktree remove ../ghp-tmp --force
 ```
+
+Не удаляй и не перезаписывай `main`/`gh-pages` через force-push. Если удалённая ветка успела измениться, сначала интегрируй её изменения и повтори сборку.
 
 Сборка появится на сайте через ~1 минуту. Проверка хэша:
 
@@ -138,19 +180,37 @@ ls dist/assets/index-*.js | xargs -n1 basename   # должны совпасть
 
 ## 7. Деплой воркера
 
+### Безопасно, без сохранения Cloudflare-ключа в файл
+
+В Git Bash из каталога `api`:
+
 ```bash
-cd api && node deploy-api.mjs
+read -rsp "Cloudflare API token: " CF_API_TOKEN; echo
+export CF_API_TOKEN
+node deploy-api.mjs
+unset CF_API_TOKEN
 ```
 
-Скрипт: загружает `worker.js` → выставляет секреты → **восстанавливает привязку KV** (важно: загрузка кода сбрасывает биндинги, скрипт это чинит). Должно напечатать `deploy: 200 OK` и все `secret ... OK`.
+Ключ вводится скрыто, не попадает в командную строку, `config.local.mjs` или Git. Альтернатива для постоянной локальной работы — заполнить `TOKEN` в игнорируемом `api/config.local.mjs` и выполнить `node deploy-api.mjs`.
 
-> НИКОГДА не перенаправляй вывод деплоя в pipe (`| head`) — SIGPIPE убивает скрипт до восстановления KV-привязок.
+Скрипт:
 
-Сквозной тест воркера на проде:
+1. читает имена существующих серверных секретов;
+2. загружает `worker.js`;
+3. обновляет только те секреты, для которых локально заданы непустые значения;
+4. **восстанавливает KV и все прежние secret-привязки**.
+
+Успешный результат: `deploy: 200 OK`, `settings (kv binding): 200 OK`; для пустых локальных полей печатается `secret ...: unchanged`.
+
+> НИКОГДА не перенаправляй вывод деплоя в pipe (`| head`) — SIGPIPE может остановить скрипт до восстановления KV-привязок.
+
+Production-проверка:
 
 ```bash
 cd api && node check-api.mjs
 ```
+
+Без `config.local.mjs` выполняются 5 публичных проверок: root, отказ поддельной подписи, закрытый реестр, обязательный Bearer-ключ и 404. Подписанные CRUD/webhook-тесты будут пропущены, пока локально не заданы `BOT_TOKEN` и `WEBHOOK_SECRET`.
 
 ## 8. Telegram
 
@@ -164,7 +224,7 @@ cd api && node check-api.mjs
 
 ### Как работает
 1. Клиент записывает голос → распознавание: **Vosk офлайн** (модель `public/models/vosk-model-small-ru.tar.gz`, переключатель в панели агента) — ключи и сеть не нужны.
-2. Текст уходит на `POST /api/ai` воркера.
+2. Текст уходит на `POST /api/ai` с заголовком `Authorization: Bearer <key>`.
 3. **Движок правил** (`parseVoiceNote` в `api/worker.js`, секция «Голосовой агент») разбирает текст на до 7 задач: транзакции, события, привычки, цели.
 4. Клиент показывает превью (можно править сумму/категорию/комментарий, снять галочки) → применение в ЛК + синхронизация.
 
@@ -178,13 +238,17 @@ cd api && node check-api.mjs
 
 ### Тестирование
 
+Из корня и затем из `api`:
+
 ```bash
+npm run test:voice       # 9 детерминированных сценариев; сам генерирует api/voice-test.mjs
 cd api
-# генерация тестового модуля из worker.js
-awk '/---------- Голосовой агент/{f=1} /---------- Tribute: платежи/{f=0} f' worker.js > voice-test.mjs
-echo 'export { parseVoiceNote, findAmount, compoundAmount }' >> voice-test.mjs
-node fuzz.mjs 150    # 3 круга по 150 «голосовых», каждое — 7 задач; ожидается 0 провалов
+node security-test.mjs  # локальные проверки безопасности Worker
+node fuzz.mjs 150       # 3 круга по 150 фраз, до 7 задач в каждой; ожидается 0 провалов
+node check-api.mjs      # production smoke после деплоя
 ```
+
+`fuzz.mjs` использует локальную календарную дату (не UTC), поэтому корректно работает около полуночи и в разных часовых поясах. При любом провале завершается с ненулевым кодом.
 
 ### Как добавить привычку/событие
 - Привычка: добавь правило в `HABIT_RULES` (регулярка → `name`), затем прогони `fuzz.mjs`.
@@ -202,7 +266,7 @@ node fuzz.mjs 150    # 3 круга по 150 «голосовых», каждо�
 
 - URL: `/admin` на сайте; доступ по `ADMIN_TOKEN` (вводится на странице логина админки).
 - Данные: пользователи (дата регистрации, подписка, сортировки), направления/уроки/модули (редактор), тарифы, платежи, выручка за сутки.
-- АПИ воркера для админки: `GET /admin/users` и др. с заголовком `x-admin-token`.
+- API Worker для админки: `GET /api/users` и др. с заголовком `X-Admin-Token: ADMIN_TOKEN`.
 
 ## 12. Домен
 
@@ -214,9 +278,10 @@ node fuzz.mjs 150    # 3 круга по 150 «голосовых», каждо�
 |---|---|
 | Правка сайта | `npm run dev` → изменения → `tsc --noEmit` → build → коммит main → worktree gh-pages → push |
 | Правка агента (только клиент) | как выше, воркер не трогать |
-| Правка движка агента | `api/worker.js` → `fuzz.mjs` (0 провалов) → `node deploy-api.mjs` |
+| Правка движка агента | `api/worker.js` → `npm run test:voice` → `security-test.mjs` → `fuzz.mjs` (0 провалов) → `node deploy-api.mjs` |
 | Новый секрет | добавить в `config.local.mjs` + в `deploy-api.mjs` (массив `secrets`) |
-| Проверка после деплоя | `node check-api.mjs` + живой тест `/api/ai` |
+| Проверка после деплоя | совпадение `index-*.js` на сайте и в `dist` + `node check-api.mjs` |
+| Перенос проекта | `git clone` → `npm ci` → `npm run build:pages` → тесты; секреты переносить отдельно |
 | Добавить привычку | `HABIT_RULES` в `worker.js` → fuzz → деплой |
 
 ## 14. Известные ограничения
@@ -228,4 +293,4 @@ node fuzz.mjs 150    # 3 круга по 150 «голосовых», каждо�
 
 ---
 
-*Последнее обновление инструкции: 2026-12-20. Версия голосового агента: v8.*
+*Последнее обновление инструкции: 2026-12-22. Добавлены онбординг, сроки привычек, объединённые финансовые категории, безопасный деплой без сохранения Cloudflare-ключа и кроссплатформенные тесты.*

@@ -1,7 +1,7 @@
 // ЛОКАЛЬНЫЕ СЕКРЕТЫ — файл в .gitignore, в репозиторий НЕ коммитится.
 // Скопируй config.example.mjs в config.local.mjs и впиши свои значения.
 
-export const TOKEN = '' // Cloudflare API token ( Workers:Edit )
+export const TOKEN = '' // Cloudflare API token (Workers:Edit); можно вместо этого задать CF_API_TOKEN только на время деплоя
 export const BOT_TOKEN = '' // токен Telegram-бота от @BotFather
 export const WEBHOOK_SECRET = '' // любая случайная строка для вебхука бота
 export const ADMIN_TOKEN = '' // токен доступа к админ-эндпоинтам

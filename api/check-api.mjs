@@ -1,6 +1,6 @@
-// Сквозная проверка Worker'а: verify → key → tx CRUD → webhook бота
-// Секреты — в config.local.mjs (не коммитится)
-import { BOT_TOKEN, WEBHOOK_SECRET as SECRET } from './config.local.mjs'
+// Сквозная проверка Worker'а: verify → key → tx CRUD → webhook бота.
+// Без config.local.mjs выполняются публичные smoke-проверки, подписанные — пропускаются.
+const { BOT_TOKEN = '', WEBHOOK_SECRET: SECRET = '' } = await import('./config.local.mjs').catch(() => ({}))
 const API = 'https://bfa-api.byteface.workers.dev'
 const auth = (key) => ({ Authorization: `Bearer ${key}` })
 let passed = 0, failed = 0

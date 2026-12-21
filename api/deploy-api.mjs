@@ -1,7 +1,11 @@
 import { readFile } from 'fs/promises'
 
-// Все секреты — в config.local.mjs (в .gitignore). Пример заполнения: config.example.mjs
-import { TOKEN, BOT_TOKEN, WEBHOOK_SECRET, ADMIN_TOKEN, TRB_SECRET, TRB_API_KEY, AI_API_KEY, AI_API_BASE, AI_MODEL } from './config.local.mjs'
+// Секреты — в config.local.mjs (в .gitignore) или во временных переменных окружения.
+// CF_API_TOKEN позволяет обновить код без создания config.local.mjs и без записи ключа в файл.
+const config = await import('./config.local.mjs').catch(() => ({}))
+const TOKEN = process.env.CF_API_TOKEN || config.TOKEN || ''
+const { BOT_TOKEN = '', WEBHOOK_SECRET = '', ADMIN_TOKEN = '', TRB_SECRET = '', TRB_API_KEY = '', AI_API_KEY = '', AI_API_BASE = '', AI_MODEL = '' } = config
+if (!TOKEN) throw new Error('Set CF_API_TOKEN or TOKEN in api/config.local.mjs')
 const ACC = '3e2d94d4d858f6c899609b96f4908a5d'
 const KV_ID = 'b9d952a92f794ab99fe3752f76511c8e'
 
