@@ -4,26 +4,31 @@
  * Что умеет:
  *  POST /api/verify  — проверка подлинности данных Telegram Login Widget (HMAC с токеном бота)
  *  POST /api/key     — выдача/возврат персонального ключа синхронизации (нужен проверенный TG-пayload)
- *  GET/POST/DELETE /api/tx?key=... — операции финансов пользователя (хранятся в KV по telegramId)
- *  POST /api/register — регистрация/обновление профиля Telegram-пользователя в центральном реестре
- *  GET  /api/users    — список всех зарегистрированных Telegram-пользователей (для админки)
+ *  GET/POST/DELETE /api/tx — операции финансов пользователя (Authorization: Bearer <key>)
+ *  POST /api/register — регистрация проверенного Telegram-профиля в центральном реестре
+ *  GET  /api/users    — список пользователей (X-Admin-Token)
  *  POST /webhook/tribute/SECRET — платёжные вебхуки Tribute (HMAC в заголовке trbt-signature)
- *  GET  /api/entitlement?key= — платный доступ пользователя + последние платежи
+ *  GET  /api/entitlement — платный доступ пользователя + последние платежи (Bearer key)
  *  GET  /api/paylinks — публичные ссылки на оплату (cfg:paylinks)
  *  POST /api/config (X-Admin-Token) — настройка ссылок оплаты и маппинга Tribute-продуктов
  *  POST /webhook/SECRET — webhook Telegram-бота: «500 еда» → расход в кабинете
- *  POST /api/ai?key= — голосовой ИИ-агент: текст → структурированные действия (OpenAI-совместимый LLM, без админ-прав)
+ *  POST /api/ai — голосовой ИИ-агент: текст → структурированные действия (Bearer key)
  */
 
 const TG_API = (token, method) => `https://api.telegram.org/bot${token}/${method}`
 
 function corsHeaders(origin) {
-  const allowed = /^https:\/\/([a-z0-9-]+\.)?github\.io$/.test(origin || '') || /^http:\/\/localhost(:\d+)?$/.test(origin || '')
+  const allowed = origin === 'https://bytefaceai.github.io'
+    || /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(origin || '')
   return {
     'Access-Control-Allow-Origin': allowed ? origin : 'https://bytefaceai.github.io',
-    'Access-Control-Allow-Headers': 'content-type, authorization',
+    'Access-Control-Allow-Headers': 'content-type, authorization, x-admin-token',
     'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS',
+    'Cache-Control': 'no-store',
     'Content-Type': 'application/json; charset=utf-8',
+    'Referrer-Policy': 'no-referrer',
+    'Vary': 'Origin',
+    'X-Content-Type-Options': 'nosniff',
   }
 }
 
@@ -42,32 +47,97 @@ async function hmacSha256hex(keyBytes, text) {
   return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+function safeEqual(a, b) {
+  const left = String(a || '')
+  const right = String(b || '')
+  if (left.length !== right.length || !left.length) return false
+  let diff = 0
+  for (let i = 0; i < left.length; i++) diff |= left.charCodeAt(i) ^ right.charCodeAt(i)
+  return diff === 0
+}
+
+async function readJson(request, maxBytes = 16384) {
+  const declared = Number(request.headers.get('Content-Length') || 0)
+  if (!Number.isFinite(declared) || declared < 0 || declared > maxBytes) return null
+  const raw = await request.text()
+  if (new TextEncoder().encode(raw).byteLength > maxBytes) return null
+  try {
+    const value = JSON.parse(raw)
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+  } catch {
+    return null
+  }
+}
+
+function bearerKey(request) {
+  const match = /^Bearer ([A-Za-z0-9_-]{16,64})$/.exec(request.headers.get('Authorization') || '')
+  return match ? match[1] : ''
+}
+
+function isAdmin(request, env) {
+  return Boolean(env.ADMIN_TOKEN) && safeEqual(request.headers.get('X-Admin-Token'), env.ADMIN_TOKEN)
+}
+
+function publicTelegramProfile(checked) {
+  return {
+    id: Number(checked.id),
+    first_name: String(checked.first_name || '').slice(0, 64),
+    last_name: String(checked.last_name || '').slice(0, 64) || undefined,
+    username: String(checked.username || '').slice(0, 64) || undefined,
+    photo_url: String(checked.photo_url || '').slice(0, 500) || undefined,
+  }
+}
+
+async function verifiedTelegramIdentity(body, env) {
+  if (!body || !env.BOT_TOKEN) return null
+  let checked = await verifyTelegramPayload(body.tg || {}, env.BOT_TOKEN)
+  if (!checked && typeof body.initData === 'string' && body.initData.length <= 8192) {
+    const params = new URLSearchParams(body.initData)
+    const obj = {}
+    params.forEach((v, k) => { obj[k] = v })
+    checked = await verifyTelegramPayload(obj, env.BOT_TOKEN)
+  }
+  if (checked && checked.user) {
+    try {
+      const user = JSON.parse(checked.user)
+      if (user && typeof user === 'object' && !Array.isArray(user)) checked = { ...checked, ...user }
+    } catch {
+      return null
+    }
+  }
+  if (!checked || !/^\d+$/.test(String(checked.id || ''))) return null
+  return checked
+}
+
 /** Проверка подписи Telegram: Login Widget (hash = HMAC-SHA256(SHA256(bot_token))) и Mini App initData
  *  (hash = HMAC-SHA256(HMAC-SHA256("WebAppData", bot_token))). */
 async function verifyTelegramPayload(payload, botToken) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null
   const { hash, signature, ...rest } = payload
-  if (!hash || !botToken) return null
+  if (typeof hash !== 'string' || !/^[a-f\d]{64}$/i.test(hash) || !botToken) return null
   let ok = false
-  const hashLow = String(hash).toLowerCase()
+  const hashLow = hash.toLowerCase()
   // Вариант 1: Login Widget — ключ SHA256(bot_token), без поля signature
   const secretKey = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(botToken)))
   const mk = (fields) => Object.keys(fields).sort().map((k) => `${k}=${fields[k]}`).join('\n')
-  ok = (await hmacSha256hex(secretKey, mk(rest))) === hashLow
+  ok = safeEqual(await hmacSha256hex(secretKey, mk(rest)), hashLow)
   if (!ok && signature) {
-    ok = (await hmacSha256hex(secretKey, mk({ ...rest, signature }))) === hashLow
+    ok = safeEqual(await hmacSha256hex(secretKey, mk({ ...rest, signature })), hashLow)
   }
   if (!ok) {
     // Вариант 2: Mini App initData — ключ HMAC-SHA256("WebAppData", bot_token)
     const hmacKey = await crypto.subtle.importKey('raw', new TextEncoder().encode('WebAppData'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
     const secret2 = new Uint8Array(await crypto.subtle.sign('HMAC', hmacKey, new TextEncoder().encode(botToken)))
-    ok = (await hmacSha256hex(secret2, mk(rest))) === hashLow
+    ok = safeEqual(await hmacSha256hex(secret2, mk(rest)), hashLow)
     if (!ok && signature) {
-      ok = (await hmacSha256hex(secret2, mk({ ...rest, signature }))) === hashLow
+      ok = safeEqual(await hmacSha256hex(secret2, mk({ ...rest, signature })), hashLow)
     }
   }
   if (!ok) return null
-  const authDate = Number(rest.auth_date || 0)
-  if (authDate && Math.floor(Date.now() / 1000) - authDate > 86400) return null // подпись живёт сутки
+  const authDate = Number(rest.auth_date)
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  // auth_date обязателен: иначе подписанный вход можно повторять бессрочно.
+  if (!Number.isSafeInteger(authDate) || authDate <= 0 || nowSeconds - authDate > 86400 || authDate - nowSeconds > 300) return null
   return rest
 }
 
@@ -706,11 +776,15 @@ async function handleTributeEvent(env, event) {
 
   if (event.name === 'new_digital_product') {
     const purchaseId = String(p.purchase_id || p.transaction_id || '')
+    if (!purchaseId) return
+    const cfg = map.products[String(p.product_id)]
+    if (!cfg || !['lite', 'pro'].includes(cfg.plan)) return
+    const days = Number(cfg.days)
+    if (!Number.isFinite(days) || days <= 0 || days > 3660) return
     const payKey = `pay:${tgId}:${purchaseId}`
     const existing = await env.BFA.get(payKey)
     if (!existing) {
-      const cfg = map.products[String(p.product_id)] || { plan: 'lite', days: 30 }
-      const grant = await grantPlan(env, tgId, cfg.plan, cfg.days)
+      const grant = await grantPlan(env, tgId, cfg.plan, days)
       await env.BFA.put(payKey, JSON.stringify({
         id: purchaseId, productId: p.product_id, name: p.product_name || 'Цифровой товар',
         amount: typeof p.amount === 'number' ? p.amount / 100 : null, currency: p.currency || '', date: today(), status: 'ok',
@@ -743,24 +817,28 @@ async function handleTributeEvent(env, event) {
   if (event.name === 'new_subscription' || event.name === 'renewed_subscription') {
     // маппинг по period_id точнее (разные длительности), fallback — по subscription_id
     const cfg = map.subscriptions[String(p.period_id)] || map.subscriptions[String(p.subscription_id)]
-    if (!cfg) return
-    await grantPlan(env, tgId, cfg.plan, cfg.days || 30, p.expires_at)
-    // запись платежа (идемпотентно: дедупликация по created_at события)
-    const stamp = String(event.created_at || Date.now()).replace(/[^\d]/g, '').slice(0, 14) || String(Date.now())
-    const payKey = `pay:${tgId}:sub${p.subscription_id}_${stamp}`
-    if (!(await env.BFA.get(payKey))) {
-      await env.BFA.put(payKey, JSON.stringify({
-        id: `sub${p.subscription_id}_${stamp}`,
-        productId: p.subscription_id,
-        name: p.subscription_name || 'Подписка ByteFace Academy',
-        amount: typeof p.amount === 'number' ? p.amount / 100 : null,
-        currency: p.currency || '', date: today(), status: 'ok',
-      }))
-    }
+    const days = Number(cfg?.days || 30)
+    if (!cfg || !['lite', 'pro'].includes(cfg.plan) || !Number.isFinite(days) || days <= 0 || days > 3660) return
+    const subscriptionId = String(p.subscription_id || '')
+    if (!subscriptionId) return
+    // Проверяем дедупликацию ДО продления: повторная доставка не должна добавлять дни.
+    const eventIdentity = String(event.created_at || event.id || p.payment_id || '')
+    if (!eventIdentity) return
+    const stamp = eventIdentity.replace(/[^\d]/g, '').slice(0, 14) || (await sha256hex(eventIdentity)).slice(0, 20)
+    const payKey = `pay:${tgId}:sub${subscriptionId}_${stamp}`
+    if (await env.BFA.get(payKey)) return
+    const grant = await grantPlan(env, tgId, cfg.plan, days, p.expires_at)
+    await env.BFA.put(payKey, JSON.stringify({
+      id: `sub${subscriptionId}_${stamp}`,
+      productId: p.subscription_id,
+      name: p.subscription_name || 'Подписка ByteFace Academy',
+      amount: typeof p.amount === 'number' ? p.amount / 100 : null,
+      currency: p.currency || '', date: today(), status: 'ok',
+    }))
     if (event.name === 'new_subscription') {
       await tgSendMessage(env.BOT_TOKEN, tgId, [
         `✅ Подписка оформлена: ${p.subscription_name || 'ByteFace Academy'}`,
-        `Тариф ${cfg.plan === 'pro' ? 'Pro' : 'Lite'} активен до ${p.expires_at ? new Date(p.expires_at).toLocaleDateString('ru-RU') : 'конца оплаченного периода'}.`,
+        `Тариф ${grant.plan === 'pro' ? 'Pro' : 'Lite'} активен до ${new Date(grant.until).toLocaleDateString('ru-RU')}.`,
         '',
         'Открыть кабинет: https://bytefaceai.github.io/byteface-academy/',
       ].join('\n'))
@@ -782,7 +860,11 @@ export default {
     try {
       return await handleRequest(request, env)
     } catch (e) {
-      return new Response(JSON.stringify({ ok: false, error: String((e && e.message) || e), stack: String((e && e.stack) || '').slice(0, 500) }), { status: 500 })
+      console.error('Worker request failed', e)
+      return new Response(JSON.stringify({ ok: false, error: 'internal error' }), {
+        status: 500,
+        headers: corsHeaders(request.headers.get('Origin') || ''),
+      })
     }
   },
 }
@@ -795,28 +877,18 @@ async function handleRequest(request, env) {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
 
     if (url.pathname === '/api/verify' && request.method === 'POST') {
-      const body = await request.json().catch(() => ({}))
-      const checked = await verifyTelegramPayload(body.tg || {}, env.BOT_TOKEN)
+      const body = await readJson(request)
+      if (!body) return new Response(JSON.stringify({ ok: false, error: 'bad json' }), { status: 400, headers: cors })
+      const checked = await verifiedTelegramIdentity(body, env)
       if (!checked) return new Response(JSON.stringify({ ok: false }), { status: 403, headers: cors })
-      return new Response(JSON.stringify({ ok: true, id: checked.id }), { status: 200, headers: cors })
+      const user = publicTelegramProfile(checked)
+      return new Response(JSON.stringify({ ok: true, id: checked.id, user }), { status: 200, headers: cors })
     }
 
     if (url.pathname === '/api/key' && request.method === 'POST') {
-      const body = await request.json().catch(() => ({}))
-      let checked = await verifyTelegramPayload(body.tg || {}, env.BOT_TOKEN)
-      // Mini App: initData целиком
-      if (!checked && body.initData && typeof body.initData === 'string') {
-        const params = new URLSearchParams(body.initData)
-        const obj = {}
-        params.forEach((v, k) => { obj[k] = v })
-        checked = await verifyTelegramPayload(obj, env.BOT_TOKEN)
-        if (checked && checked.user) {
-          try {
-            const u = JSON.parse(checked.user)
-            checked = { ...checked, ...u }
-          } catch { /* оставляем как есть */ }
-        }
-      }
+      const body = await readJson(request)
+      if (!body) return new Response(JSON.stringify({ ok: false, error: 'bad json' }), { status: 400, headers: cors })
+      const checked = await verifiedTelegramIdentity(body, env)
       if (!checked) return new Response(JSON.stringify({ ok: false }), { status: 403, headers: cors })
       const tgId = String(checked.id)
       const existing = await env.BFA.get(`key:${tgId}`)
@@ -827,61 +899,35 @@ async function handleRequest(request, env) {
     }
 
     if (url.pathname === '/api/register' && request.method === 'POST') {
-      const body = await request.json().catch(() => ({}))
-      const tg = body.tg || {}
-      const tgId = String(tg.id || '')
-      if (!tgId || !/^\d+$/.test(tgId)) return new Response(JSON.stringify({ ok: false, error: 'no id' }), { status: 400, headers: cors })
+      const body = await readJson(request)
+      if (!body) return new Response(JSON.stringify({ ok: false, error: 'bad json' }), { status: 400, headers: cors })
+      const checked = await verifiedTelegramIdentity(body, env)
+      if (!checked) return new Response(JSON.stringify({ ok: false, error: 'unauthorized' }), { status: 403, headers: cors })
 
-      let verified = false
-      let profile = {
+      const tgId = String(checked.id)
+      const tg = publicTelegramProfile(checked)
+      const profile = {
         name: [tg.first_name, tg.last_name].filter(Boolean).join(' ').trim() || tg.username || `Пользователь ${tgId}`,
-        username: String(tg.username || ''),
-        photoUrl: String(tg.photo_url || ''),
+        username: tg.username || '',
+        photoUrl: tg.photo_url || '',
       }
-      // Mini App: подписанные initData целиком — проверяем и берём профиль оттуда
-      if (body.initData && typeof body.initData === 'string') {
-        const params = new URLSearchParams(body.initData)
-        const obj = {}
-        params.forEach((v, k) => { obj[k] = v })
-        let checked = await verifyTelegramPayload(obj, env.BOT_TOKEN)
-        // Mini App: id/имя внутри JSON-поля user — раскрываем, как в /api/key
-        if (checked && checked.user) {
-          try {
-            const u = JSON.parse(checked.user)
-            checked = { ...checked, ...u }
-          } catch { /* оставляем как есть */ }
-        }
-        if (checked && String(checked.id || '') === tgId) {
-          try {
-            const u = JSON.parse(checked.user)
-            profile = {
-              name: [u.first_name, u.last_name].filter(Boolean).join(' ').trim() || u.username || profile.name,
-              username: String(u.username || profile.username),
-              photoUrl: String(u.photo_url || profile.photoUrl),
-            }
-            verified = true
-          } catch { verified = true }
-        }
-      } else if (tg.hash) {
-        // Login Widget: подпись прямо в полях профиля
-        const checked = await verifyTelegramPayload(tg, env.BOT_TOKEN)
-        if (checked && String(checked.id) === tgId) verified = true
-      }
-
       const nowIso = new Date().toISOString()
-      let rec = { tgId, ...profile, registeredAt: nowIso, lastLoginAt: nowIso, verified }
+      let rec = { tgId, ...profile, registeredAt: nowIso, lastLoginAt: nowIso, verified: true }
       const existingRaw = await env.BFA.get(`user:${tgId}`)
       if (existingRaw) {
         try {
           const ex = JSON.parse(existingRaw)
-          rec = { ...ex, ...profile, lastLoginAt: nowIso, verified: Boolean(ex.verified) || verified }
+          rec = { ...ex, ...profile, lastLoginAt: nowIso, verified: true }
         } catch { /* перезаписываем битую запись */ }
       }
       await env.BFA.put(`user:${tgId}`, JSON.stringify(rec))
-      return new Response(JSON.stringify({ ok: true, verified }), { status: 200, headers: cors })
+      return new Response(JSON.stringify({ ok: true, verified: true }), { status: 200, headers: cors })
     }
 
     if (url.pathname === '/api/users' && request.method === 'GET') {
+      if (!isAdmin(request, env)) {
+        return new Response(JSON.stringify({ ok: false, error: 'unauthorized' }), { status: 401, headers: cors })
+      }
       const list = await env.BFA.list({ prefix: 'user:' })
       const users = []
       for (const item of list.keys) {
@@ -897,9 +943,12 @@ async function handleRequest(request, env) {
         return new Response(JSON.stringify({ ok: false, error: 'tribute not configured' }), { status: 503, headers: cors })
       }
       const raw = await request.text()
+      if (new TextEncoder().encode(raw).byteLength > 65536) {
+        return new Response(JSON.stringify({ ok: false, error: 'payload too large' }), { status: 413, headers: cors })
+      }
       const sig = String(request.headers.get('trbt-signature') || '').toLowerCase()
       const calc = await hmacSha256hex(new TextEncoder().encode(env.TRB_API_KEY), raw)
-      if (!sig || sig !== calc.toLowerCase()) {
+      if (!safeEqual(sig, calc.toLowerCase())) {
         return new Response(JSON.stringify({ ok: false, error: 'bad signature' }), { status: 401, headers: cors })
       }
       let event = null
@@ -923,7 +972,7 @@ async function handleRequest(request, env) {
     }
 
     if (url.pathname === '/api/entitlement' && request.method === 'GET') {
-      const key = url.searchParams.get('key') || ''
+      const key = bearerKey(request)
       const tgId = key ? await env.BFA.get(`bykey:${key}`) : null
       if (!tgId) return new Response(JSON.stringify({ ok: false, error: 'bad key' }), { status: 403, headers: cors })
       let entitlement = null
@@ -940,10 +989,11 @@ async function handleRequest(request, env) {
     }
 
     if (url.pathname === '/api/config' && request.method === 'POST') {
-      if (!env.ADMIN_TOKEN || request.headers.get('X-Admin-Token') !== env.ADMIN_TOKEN) {
+      if (!isAdmin(request, env)) {
         return new Response(JSON.stringify({ ok: false, error: 'unauthorized' }), { status: 401, headers: cors })
       }
-      const body = await request.json().catch(() => ({}))
+      const body = await readJson(request)
+      if (!body) return new Response(JSON.stringify({ ok: false, error: 'bad json' }), { status: 400, headers: cors })
       if (body.paylinks && typeof body.paylinks === 'object') {
         await env.BFA.put('cfg:paylinks', JSON.stringify(body.paylinks))
       }
@@ -954,7 +1004,7 @@ async function handleRequest(request, env) {
     }
 
     if (url.pathname === '/api/tx') {
-      const key = url.searchParams.get('key') || ''
+      const key = bearerKey(request)
       const tgId = key ? await env.BFA.get(`bykey:${key}`) : null
       if (!tgId) return new Response(JSON.stringify({ ok: false, error: 'bad key' }), { status: 403, headers: cors })
 
@@ -970,7 +1020,8 @@ async function handleRequest(request, env) {
       }
 
       if (request.method === 'POST') {
-        const body = await request.json().catch(() => ({}))
+        const body = await readJson(request)
+        if (!body) return new Response(JSON.stringify({ ok: false, error: 'bad json' }), { status: 400, headers: cors })
         const amount = Math.round(Number(body.amount) * 100) / 100
         if (!amount || amount <= 0 || amount > 1e9) return new Response(JSON.stringify({ ok: false, error: 'bad amount' }), { status: 400, headers: cors })
         if (!['income', 'expense'].includes(body.type)) return new Response(JSON.stringify({ ok: false, error: 'bad type' }), { status: 400, headers: cors })
@@ -995,8 +1046,9 @@ async function handleRequest(request, env) {
     }
 
     if (url.pathname === '/api/ai' && request.method === 'POST') {
-      const body = await request.json().catch(() => ({}))
-      const key = String(body.key || '').slice(0, 64)
+      const body = await readJson(request)
+      if (!body) return new Response(JSON.stringify({ ok: false, error: 'bad json' }), { status: 400, headers: cors })
+      const key = bearerKey(request)
       const text = String(body.text || '').trim().slice(0, 2000)
       const tgId = key ? await env.BFA.get(`bykey:${key}`) : null
       if (!tgId) return new Response(JSON.stringify({ ok: false, error: 'bad key' }), { status: 403, headers: cors })
@@ -1058,11 +1110,12 @@ async function handleRequest(request, env) {
           }),
         })
       } catch (e) {
-        return new Response(JSON.stringify({ ok: false, error: `llm network: ${String((e && e.message) || e)}` }), { status: 502, headers: cors })
+        console.error('LLM network request failed', e)
+        return new Response(JSON.stringify({ ok: false, error: 'llm network' }), { status: 502, headers: cors })
       }
       if (!llmRes.ok) {
-        const errText = await llmRes.text().catch(() => '')
-        return new Response(JSON.stringify({ ok: false, error: `llm ${llmRes.status}`, detail: errText.slice(0, 300) }), { status: 502, headers: cors })
+        console.error('LLM upstream error', llmRes.status)
+        return new Response(JSON.stringify({ ok: false, error: `llm ${llmRes.status}` }), { status: 502, headers: cors })
       }
       const llmData = await llmRes.json().catch(() => null)
       const content = String(llmData?.choices?.[0]?.message?.content || '')
@@ -1070,7 +1123,8 @@ async function handleRequest(request, env) {
       try {
         parsed = JSON.parse(content.replace(/```(?:json)?/gi, '').trim())
       } catch {
-        return new Response(JSON.stringify({ ok: false, error: 'bad json from model', raw: content.slice(0, 300) }), { status: 502, headers: cors })
+        console.error('LLM returned invalid JSON')
+        return new Response(JSON.stringify({ ok: false, error: 'bad json from model' }), { status: 502, headers: cors })
       }
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         return new Response(JSON.stringify({ ok: false, error: 'not an object' }), { status: 502, headers: cors })
@@ -1119,8 +1173,12 @@ async function handleRequest(request, env) {
       return new Response(JSON.stringify({ ok: true, engine: 'llm', transactions, events, habits, goals }), { status: 200, headers: cors })
     }
 
-    if (url.pathname === `/webhook/${env.WEBHOOK_SECRET}` && request.method === 'POST') {
-      const update = await request.json().catch(() => ({}))
+    if (url.pathname === `/webhook/${env.WEBHOOK_SECRET || ''}` && request.method === 'POST') {
+      if (!env.WEBHOOK_SECRET || !env.BOT_TOKEN) {
+        return new Response(JSON.stringify({ ok: false, error: 'telegram not configured' }), { status: 503, headers: cors })
+      }
+      const update = await readJson(request, 65536)
+      if (!update) return new Response(JSON.stringify({ ok: false, error: 'bad json' }), { status: 400, headers: cors })
       const msg = update.message || update.edited_message
       if (msg && msg.from && typeof msg.text === 'string') {
         const tgId = String(msg.from.id)
@@ -1168,5 +1226,8 @@ async function handleRequest(request, env) {
       return json({ ok: true })
     }
 
-    return new Response(JSON.stringify({ ok: true, service: 'byteface-academy-api' }), { status: 200, headers: cors })
+    if (url.pathname === '/' && request.method === 'GET') {
+      return new Response(JSON.stringify({ ok: true, service: 'byteface-academy-api' }), { status: 200, headers: cors })
+    }
+    return new Response(JSON.stringify({ ok: false, error: 'not found' }), { status: 404, headers: cors })
 }

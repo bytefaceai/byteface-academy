@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router'
 import { Toaster } from '@/components/ui/sonner'
 import Snowfall from '@/components/Snowfall'
 import { useStore } from '@/store/AppStore'
+import { verifyTelegramMiniApp } from '@/lib/api'
 import type { ReactNode } from 'react'
 import LoginPage from '@/pages/LoginPage'
 import HomePage from '@/pages/HomePage'
@@ -44,37 +45,38 @@ function ScrollToTop() {
   return null
 }
 
-interface TgWebAppUser { id: number; first_name?: string; last_name?: string; username?: string; photo_url?: string }
-
 function readTgWebApp() {
   const w = window as unknown as {
-    Telegram?: { WebApp?: { ready?: () => void; expand?: () => void; initDataUnsafe?: { user?: TgWebAppUser } } }
+    Telegram?: { WebApp?: { ready?: () => void; expand?: () => void; initData?: string } }
   }
   return w.Telegram?.WebApp
 }
 
-/** Автовход из Telegram Mini App: сайт открыт внутри Telegram кнопкой бота —
- *  Telegram сам передаёт профиль пользователя, без номера телефона и подтверждений.
- *  Bridge иногда подключается чуть позже загрузки страницы — опрашиваем, пока не появится. */
+/** Автовход Mini App выполняется только после проверки подписи initData сервером.
+ *  initDataUnsafe используется исключительно Telegram-клиентом и не является доказательством входа. */
 function TelegramAutoLogin() {
   const { currentUser, loginWithTelegram } = useStore()
   useEffect(() => {
     let tries = 0
+    let cancelled = false
     const timer = setInterval(() => {
       const webapp = readTgWebApp()
       if (webapp) {
         clearInterval(timer)
         webapp.ready?.()
         webapp.expand?.()
-        const u = webapp.initDataUnsafe?.user
-        if (u && currentUser?.telegramId !== u.id) {
-          loginWithTelegram({ id: u.id, first_name: u.first_name ?? '', last_name: u.last_name, username: u.username, photo_url: u.photo_url })
+        if (webapp.initData) {
+          void verifyTelegramMiniApp(webapp.initData).then((user) => {
+            if (cancelled) return
+            localStorage.setItem('bfa-auth-verified', user ? '1' : '0')
+            if (user && currentUser?.telegramId !== user.id) loginWithTelegram(user)
+          })
         }
       } else if (++tries > 40) {
-        clearInterval(timer) // не в Telegram — демо-вход и кнопка бота
+        clearInterval(timer) // не в Telegram — вход через официальный Login Widget
       }
     }, 250)
-    return () => clearInterval(timer)
+    return () => { cancelled = true; clearInterval(timer) }
   }, [currentUser, loginWithTelegram])
   return null
 }

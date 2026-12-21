@@ -39,8 +39,8 @@ for (const [name, text] of secrets) {
   })
   console.log(`secret ${name}:`, s.status, s.body?.success ? 'OK' : JSON.stringify(s.body?.errors))
 }
-console.log('WEBHOOK_SECRET =', WEBHOOK_SECRET)
-console.log('TRIBUTE_WEBHOOK_URL =', `https://bfa-api.byteface.workers.dev/webhook/tribute/${TRB_SECRET}`)
+console.log('Telegram webhook path: /webhook/<WEBHOOK_SECRET>')
+console.log('Tribute webhook path: /webhook/tribute/<TRB_SECRET>')
 
 // 3. Гарантированно восстанавливаем привязки (загрузка кода сбрасывает KV)
 const settingsFd = new FormData()

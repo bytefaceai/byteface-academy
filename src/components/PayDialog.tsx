@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils'
 
 type Step = 'form' | 'processing' | 'done'
 
+const DEMO_PAYMENTS_ENABLED = import.meta.env.VITE_ENABLE_DEMO_PAYMENTS === 'true'
+
 /**
  * Сценарий оплаты подписки Lite.
  * С payUrl: переход на платёжную страницу Tribute, доступ активируется серверным
@@ -20,6 +22,7 @@ export function PayDialog({ userId, payUrl, trigger }: { userId: string; payUrl?
   const [step, setStep] = useState<Step>('form')
   const [activated, setActivated] = useState(false)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const demoMode = !payUrl && DEMO_PAYMENTS_ENABLED
 
   const stopPolling = () => {
     if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null }
@@ -80,23 +83,27 @@ export function PayDialog({ userId, payUrl, trigger }: { userId: string; payUrl?
                 <div className="flex justify-between"><span className="text-muted-foreground">К оплате</span><span className="font-bold">100 ₽ / мес</span></div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Провайдер</span>
-                  <span className="font-medium">{payUrl ? 'Tribute' : 'Демо-эквайринг'}</span>
+                  <span className="font-medium">{payUrl ? 'Tribute' : demoMode ? 'Демо-эквайринг' : 'Не настроен'}</span>
                 </div>
               </div>
               <p className="text-xs text-muted-foreground flex gap-2">
                 <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 {payUrl
                   ? 'Оплата картой или СБП напрямую в рублях на странице Tribute. Tribute добавляет сервисный сбор (~12%) поверх цены — доступ активируется автоматически сразу после оплаты.'
-                  : 'Демо-режим: оплата симулируется без списания средств. Реальные платежи появятся здесь после подключения Tribute.'}
+                  : demoMode
+                    ? 'Демо-режим: оплата симулируется без списания средств. Не используйте этот режим в боевой сборке.'
+                    : 'Платёжная ссылка ещё не настроена. Симуляция оплаты отключена.'}
               </p>
               {payUrl ? (
                 <Button className="w-full" size="lg" onClick={goToTribute}>
                   <ExternalLink className="w-4 h-4" /> Оплатить 100 ₽ через Tribute
                 </Button>
-              ) : (
+              ) : demoMode ? (
                 <Button className="w-full" size="lg" onClick={startDemoPayment}>
                   <Send className="w-4 h-4" /> Оплатить 100 ₽
                 </Button>
+              ) : (
+                <Button className="w-full" size="lg" disabled>Оплата временно недоступна</Button>
               )}
             </div>
           </>

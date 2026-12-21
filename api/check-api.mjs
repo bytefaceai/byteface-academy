@@ -2,6 +2,7 @@
 // Секреты — в config.local.mjs (не коммитится)
 import { BOT_TOKEN, WEBHOOK_SECRET as SECRET } from './config.local.mjs'
 const API = 'https://bfa-api.byteface.workers.dev'
+const auth = (key) => ({ Authorization: `Bearer ${key}` })
 let passed = 0, failed = 0
 const check = (name, ok, extra = '') => {
   ok ? passed++ : failed++
@@ -12,7 +13,7 @@ const check = (name, ok, extra = '') => {
 async function waitTxs(key, pred, attempts = 12) {
   for (let i = 0; i < attempts; i++) {
     await new Promise((r) => setTimeout(r, i === 0 ? 100 : 500))
-    const l = await fetch(`${API}/api/tx?key=${key}`).then((r) => r.json())
+    const l = await fetch(`${API}/api/tx`, { headers: auth(key) }).then((r) => r.json())
     const txs = l.txs || []
     if (pred(txs)) return txs
   }
@@ -40,7 +41,7 @@ const good = await fetch(API + '/api/verify', { method: 'POST', headers: { 'Cont
 check('verify: настоящая подпись принята', good.ok === true)
 
 const keyRes = await fetch(API + '/api/key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tg }) }).then((r) => r.json())
-check('key: ключ выдан', typeof keyRes.key === 'string' && keyRes.key.length === 24, keyRes.key)
+check('key: ключ выдан', typeof keyRes.key === 'string' && keyRes.key.length === 24)
 const key = keyRes.key
 
 const key2 = await fetch(API + '/api/key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tg }) }).then((r) => r.json())
@@ -49,7 +50,7 @@ check('key: тот же ключ при повторном запросе', key2
 const noKey = await fetch(`${API}/api/tx?key=wrong`).then((r) => r.status)
 check('tx: чужой ключ отклонён', noKey === 403)
 
-const added = await fetch(`${API}/api/tx?key=${key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'expense', amount: 777, category: 'Тест категория', note: 'с сайта' }) }).then((r) => r.json())
+const added = await fetch(`${API}/api/tx`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth(key) }, body: JSON.stringify({ type: 'expense', amount: 777, category: 'Тест категория', note: 'с сайта' }) }).then((r) => r.json())
 check('tx: операция добавлена', !!added.tx && added.tx.amount === 777, added.tx?.id)
 
 const list = await waitTxs(key, (txs) => txs.some((t) => t.id === added.tx.id && t.category === 'Тест категория'))
@@ -67,8 +68,8 @@ const list2 = await waitTxs(key, (txs) => txs.some((t) => t.note === 'из Teleg
 const botTx = list2 ? list2.find((t) => t.note === 'из Telegram' && t.amount === 500) : null
 check('webhook: расход от бота записан', !!botTx, botTx?.id)
 
-const del = await fetch(`${API}/api/tx?key=${key}&id=${added.tx.id}`, { method: 'DELETE' }).then((r) => r.json())
-const del2 = botTx ? await fetch(`${API}/api/tx?key=${key}&id=${botTx.id}`, { method: 'DELETE' }).then((r) => r.json()) : { ok: false }
+const del = await fetch(`${API}/api/tx?id=${added.tx.id}`, { method: 'DELETE', headers: auth(key) }).then((r) => r.json())
+const del2 = botTx ? await fetch(`${API}/api/tx?id=${botTx.id}`, { method: 'DELETE', headers: auth(key) }).then((r) => r.json()) : { ok: false }
 check('tx: обе операции удалены', del.ok && del2.ok)
 
 const list3 = await waitTxs(key, (txs) => txs.length === 0)

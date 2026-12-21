@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, CalendarPlus, ChevronDown, ChevronUp, Search, Send } from 'lucide-react'
 import { AdminBadge, CabinetLayout, PageHeader } from '@/components/CabinetLayout'
 import { Button } from '@/components/ui/button'
@@ -25,14 +25,26 @@ export default function AdminUsersPage() {
   const [query, setQuery] = useState('')
   const [expanded, setExpanded] = useState<string | null>(null)
   const [remoteUsers, setRemoteUsers] = useState<RegisteredTgUser[] | null>(null)
+  const [adminToken, setAdminToken] = useState('')
+  const [remoteLoading, setRemoteLoading] = useState(false)
+  const [remoteError, setRemoteError] = useState<string | null>(null)
   const [sortKey, setSortKey] = useState<SortKey>('registered')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
 
-  useEffect(() => {
-    let live = true
-    fetchRegisteredUsers().then((u) => { if (live) setRemoteUsers(u) })
-    return () => { live = false }
-  }, [])
+  const loadRemoteUsers = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!adminToken) return
+    setRemoteLoading(true)
+    setRemoteError(null)
+    try {
+      setRemoteUsers(await fetchRegisteredUsers(adminToken))
+      setAdminToken('')
+    } catch (error) {
+      setRemoteError(error instanceof Error ? error.message : 'Не удалось загрузить центральную базу')
+    } finally {
+      setRemoteLoading(false)
+    }
+  }
 
   const spentOf = (userId: string) =>
     state.payments.filter((p) => p.userId === userId).reduce((s, p) => s + p.amount, 0)
@@ -85,10 +97,27 @@ export default function AdminUsersPage() {
       <PageHeader
         title="Пользователи"
         description={remoteUsers === null
-          ? `${total} учеников зарегистрировано · загружаю центральную базу…`
+          ? `${total} локальных учеников · центральная база требует админ-токен`
           : `${total} учеников зарегистрировано · ${remoteOnly.length} из Telegram (центральная база)`}
         action={<AdminBadge />}
       />
+
+      <form onSubmit={(event) => void loadRemoteUsers(event)} className="bf-card p-4 mb-4 flex items-center gap-3 flex-wrap">
+        <div className="min-w-[220px] flex-1">
+          <Input
+            type="password"
+            value={adminToken}
+            onChange={(e) => setAdminToken(e.target.value)}
+            placeholder="Админ-токен для центральной базы"
+            autoComplete="off"
+          />
+          <p className="text-xs text-muted-foreground mt-1.5">Токен используется только для этого запроса и не сохраняется в браузере.</p>
+        </div>
+        <Button type="submit" variant="outline" disabled={!adminToken || remoteLoading}>
+          {remoteLoading ? 'Загрузка…' : 'Загрузить Telegram-пользователей'}
+        </Button>
+        {remoteError && <p className="w-full text-sm text-destructive">{remoteError}</p>}
+      </form>
 
       <div className="flex items-center gap-3 mb-4 flex-wrap">
         <div className="relative max-w-sm flex-1 min-w-[220px]">

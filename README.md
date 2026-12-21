@@ -94,12 +94,11 @@ Cloudflare Worker (api/worker.js) ── KV «BFA» (ключи синхрони
 
 | Метод/путь | Назначение |
 |---|---|
-| `POST /api/verify` | Проверка подписи Telegram Login Widget → сессия |
+| `POST /api/verify` | Проверка подписи Telegram Login Widget или Mini App → проверенный профиль |
 | `POST /api/key` | Та же проверка → выдача ключа синхронизации (id пользователя в KV) |
-| `GET /api/data?key=` / `PUT /api/data` | Синхронизация данных ЛК (трекер, планер, финансы) |
-| `POST /api/ai` | Голосовой агент: `{key, text}` → `{transactions, events, habits, goals}` |
-| `POST /api/tx` | Запись транзакции с клиента |
-| `GET /admin/*` | Админка (заголовок `x-admin-token: ADMIN_TOKEN`) |
+| `GET/POST/DELETE /api/tx` | Финансовые операции; ключ передаётся как `Authorization: Bearer <key>` |
+| `POST /api/ai` | Голосовой агент: Bearer key + `{text}` → `{transactions, events, habits, goals}` |
+| `GET /api/users` | Реестр пользователей только с заголовком `X-Admin-Token: ADMIN_TOKEN` |
 | `POST /webhook/<WEBHOOK_SECRET>` | Вебхук Telegram-бота |
 | `POST /webhook/tribute/<TRB_SECRET>` | Вебхук Tribute (оплата/возврат) |
 

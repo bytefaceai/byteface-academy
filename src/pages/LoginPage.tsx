@@ -5,11 +5,14 @@ import { Logo } from '@/components/Logo'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { useStore, type TelegramProfile } from '@/store/AppStore'
+import { verifyTelegramLogin } from '@/lib/api'
 
 const LITE_FEATURES = ['Все 10 направлений сразу после оплаты', 'Видеоуроки с сохранением прогресса', 'Тексты, изображения и файлы', '1 000 ₽ в месяц · отмена в любой момент']
 
 /** Имя бота: если задано — вход ведёт через бота (Telegram Mini App, без номера телефона). */
 const TG_BOT_NAME: string = import.meta.env.VITE_TELEGRAM_BOT_NAME || ''
+// Демо-профили, особенно администратор, нельзя включать в боевой сборке молча.
+const DEMO_LOGIN_ENABLED = import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true'
 
 type TgDiag =
   | { state: 'pending' }
@@ -25,6 +28,8 @@ declare global {
 export default function LoginPage() {
   const { state, currentUser, login, loginWithTelegram } = useStore()
   const [diag, setDiag] = useState<TgDiag>({ state: 'pending' })
+  const [authBusy, setAuthBusy] = useState(false)
+  const [authError, setAuthError] = useState<string | null>(null)
   const widgetRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -49,9 +54,16 @@ export default function LoginPage() {
   // официальный виджет Telegram прямо на странице, чтобы клиент не застрял.
   useEffect(() => {
     if (!TG_BOT_NAME || diag.state !== 'no' || !widgetRef.current) return
+    const widget = widgetRef.current
     window.onTelegramAuth = (user) => {
       localStorage.setItem('bfa-auth-verified', '0')
-      loginWithTelegram(user)
+      setAuthBusy(true)
+      setAuthError(null)
+      void verifyTelegramLogin(user).then((verified) => {
+        localStorage.setItem('bfa-auth-verified', verified ? '1' : '0')
+        if (verified) loginWithTelegram(user)
+        else setAuthError('Не удалось подтвердить вход через Telegram. Попробуйте ещё раз.')
+      }).finally(() => setAuthBusy(false))
     }
     const script = document.createElement('script')
     script.src = 'https://telegram.org/js/telegram-widget.js?22'
@@ -59,10 +71,10 @@ export default function LoginPage() {
     script.setAttribute('data-telegram-login', TG_BOT_NAME)
     script.setAttribute('data-size', 'large')
     script.setAttribute('data-onauth', 'onTelegramAuth(user)')
-    widgetRef.current.appendChild(script)
+    widget.appendChild(script)
     return () => {
       window.onTelegramAuth = undefined
-      widgetRef.current?.replaceChildren()
+      widget.replaceChildren()
     }
   }, [diag.state, loginWithTelegram])
 
@@ -175,12 +187,15 @@ export default function LoginPage() {
                   <div ref={widgetRef} className="flex justify-center [&>iframe]:!w-full [&>iframe]:max-w-[340px]" />
                 </div>
               )}
-              <Dialog>
-                <DialogTrigger asChild>
-                  <button type="button" className="w-full text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer">
-                    Демо-вход без Telegram (для презентации)
-                  </button>
-                </DialogTrigger>
+              {authBusy && <p className="text-xs text-muted-foreground text-center">Проверяем подпись Telegram…</p>}
+              {authError && <p className="text-xs text-destructive text-center">{authError}</p>}
+              {DEMO_LOGIN_ENABLED && (
+                <Dialog>
+                  <DialogTrigger asChild>
+                    <button type="button" className="w-full text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer">
+                      Демо-вход без Telegram (для презентации)
+                    </button>
+                  </DialogTrigger>
                 <DialogContent className="sm:max-w-md">
                   <DialogHeader>
                     <DialogTitle>Выбор демо-профиля</DialogTitle>
@@ -210,9 +225,10 @@ export default function LoginPage() {
                     ))}
                   </div>
                 </DialogContent>
-              </Dialog>
+                </Dialog>
+              )}
             </div>
-          ) : (
+          ) : DEMO_LOGIN_ENABLED ? (
             <Dialog>
               <DialogTrigger asChild>
                 <Button size="lg" className="w-full text-base h-12 shadow-[0_8px_30px_-10px] shadow-primary/50">
@@ -250,6 +266,10 @@ export default function LoginPage() {
                 </div>
               </DialogContent>
             </Dialog>
+          ) : (
+            <div className="rounded-lg border border-border bg-background/40 p-4 text-sm text-muted-foreground text-center">
+              Вход через Telegram ещё не настроен. Укажите <code>VITE_TELEGRAM_BOT_NAME</code> в конфигурации сборки.
+            </div>
           )}
 
           <p className="text-xs text-muted-foreground text-center">

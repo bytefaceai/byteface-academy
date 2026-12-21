@@ -148,6 +148,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(() => {
     setSessionId(null)
     localStorage.removeItem(SESSION_KEY)
+    localStorage.removeItem('bfa-tg-payload')
+    localStorage.removeItem('bfa-worker-sync-v1')
+    localStorage.removeItem('bfa-auth-verified')
   }, [])
 
   const lessonsOf = useCallback(

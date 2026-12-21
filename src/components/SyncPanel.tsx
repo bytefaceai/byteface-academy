@@ -29,8 +29,8 @@ function SyncGuide({ syncKey, onClose }: { syncKey: string; onClose: () => void 
             <div>В приложении <b>«Команды»</b> создайте команду: «Запросить ввод» (число) → «Получить содержимое URL»:</div>
             <ul className="list-disc list-inside ml-2 space-y-1">
               <li>Метод: <b>POST</b></li>
-              <li>URL: <code className="break-all">{API_URL}/api/tx?key={syncKey}</code></li>
-              <li>Заголовок: <code>Content-Type: application/json</code></li>
+              <li>URL: <code className="break-all">{API_URL}/api/tx</code></li>
+              <li>Заголовки: <code>Content-Type: application/json</code> и <code className="break-all">Authorization: Bearer {syncKey}</code></li>
               <li>Тело (JSON): <code>{'{"type":"expense","amount":500,"category":"Еда"}'}</code></li>
             </ul>
             <div className="text-muted-foreground">Ваш ключ синхронизации:</div>
