@@ -36,6 +36,15 @@ check('root: worker отвечает', !!root && root.service === 'byteface-acad
 const bad = await fetch(API + '/api/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tg: { id: 1, hash: 'deadbeef' } }) })
 check('verify: поддельная подпись отклонена', bad.status === 403)
 
+if (!BOT_TOKEN || !SECRET) {
+  const users = await fetch(`${API}/api/users`).then((r) => r.status)
+  check('users: реестр закрыт без админ-токена', users === 401)
+  const noAuthTx = await fetch(`${API}/api/tx`).then((r) => r.status)
+  check('tx: запрос без Bearer-ключа отклонён', noAuthTx === 403)
+  const missing = await fetch(`${API}/definitely-not-found`).then((r) => r.status)
+  check('routing: неизвестный путь возвращает 404', missing === 404)
+  console.log('SKIP  Подписанные CRUD/webhook-проверки: локальные Telegram-секреты не заданы')
+} else {
 const tg = await signTgPayload({ id: 424242, first_name: 'Тест', username: 'qa_tester', auth_date: Math.floor(Date.now() / 1000) })
 const good = await fetch(API + '/api/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tg }) }).then((r) => r.json())
 check('verify: настоящая подпись принята', good.ok === true)
@@ -74,5 +83,7 @@ check('tx: обе операции удалены', del.ok && del2.ok)
 
 const list3 = await waitTxs(key, (txs) => txs.length === 0)
 check('tx: список пуст после удаления', !!list3)
+}
 
 console.log(`\nИтог: ${passed}/${passed + failed} проверок пройдено`)
+if (failed) process.exitCode = 1
